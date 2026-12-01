@@ -1,9 +1,10 @@
 // MotilityJ web: app shell (top bar with Drive status, update banner), hash router and boot.
 import * as db from "./db.js";
-import { h } from "./dom.js";
+import { h, s } from "./dom.js";
 import { driveEnabled, driveStatusButton } from "./drive-ui.js";
 import { t } from "./i18n.js";
 import { applyUpdate, canInstall, onPwaChange, promptInstall, registerServiceWorker, updateAvailable } from "./pwa.js";
+import { THEMES, applyTheme, getTheme, onThemeChange, setTheme } from "./theme.js";
 import { showError } from "./ui.js";
 import * as capturePage from "./pages/capture.js";
 import * as experimentPage from "./pages/experiment.js";
@@ -34,13 +35,34 @@ let token = 0;
 
 function topbar() {
   const install = h("button", { class: "small", onclick: promptInstall, title: t("installHint") }, t("install"));
+  // Theme: cycles automatic (system) -> light -> dark.
+  // Icons drawn in SVG (the ◐ ☀ ☾ characters are missing or tiny in some fonts).
+  const ICON = {
+    auto: () => s("svg", { viewBox: "0 0 24 24", width: 18, height: 18, "aria-hidden": "true" },
+      s("circle", { cx: 12, cy: 12, r: 8, fill: "none", stroke: "currentColor", "stroke-width": 2 }),
+      s("path", { d: "M12 4a8 8 0 0 1 0 16z", fill: "currentColor" })),
+    light: () => s("svg", { viewBox: "0 0 24 24", width: 18, height: 18, "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" },
+      s("circle", { cx: 12, cy: 12, r: 4 }),
+      s("path", { d: "M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" })),
+    dark: () => s("svg", { viewBox: "0 0 24 24", width: 18, height: 18, "aria-hidden": "true" },
+      s("path", { d: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z", fill: "currentColor" })),
+  };
+  const theme = h("button", { class: "small ghost theme-toggle",
+    onclick: () => setTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % THEMES.length]) });
+  const showTheme = (th) => {
+    theme.replaceChildren(ICON[th]());
+    theme.title = `${t("theme")}: ${t(`theme_${th}`)} (${t("themeHint")})`;
+    theme.setAttribute("aria-label", theme.title);
+  };
+  showTheme(getTheme());
+  onThemeChange(showTheme);
   const links = [["#/", t("experiments"), "nav-experiments"], ["#/capture", h("span", null, "📷 ", t("capture")), "nav-capture"],
     driveEnabled() ? ["#/inbox", t("inbox"), "nav-inbox"] : null, ["#/settings", t("settings"), ""], ["#/help", t("help"), ""]]
     .filter(Boolean)
     .map(([href, label, cls]) => h("a", { href, class: ["topbar-link", cls] }, label));
   const bar = h("header", { class: "topbar" },
     h("a", { href: "#/", class: "brand" }, h("span", { class: "logo", "aria-hidden": "true" }, "◉"), " MotilityJ"),
-    h("nav", { class: "topbar-user" }, install, ...links, driveStatusButton(),
+    h("nav", { class: "topbar-user" }, install, ...links, driveStatusButton(), theme,
       h("span", { class: "tag topbar-offline", title: t("dataLocalHint") }, t("dataLocal"))));
   const banner = h("div", { class: "update-banner", role: "status" }, t("updateAvailable"),
     h("button", { class: "small primary", onclick: applyUpdate }, t("reload")));
@@ -84,6 +106,7 @@ async function route(view, links) {
 }
 
 async function boot() {
+  applyTheme();
   registerServiceWorker();
   const { bar, banner, links } = topbar();
   const main = h("main");

@@ -25,7 +25,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1419;
     --surface: #182028;
     --surface-2: #1f2933;
@@ -43,6 +43,24 @@
     color-scheme: dark;
   }
 }
+/* Dark theme chosen by hand (theme toggle), whatever the system setting. */
+:root[data-theme="dark"] {
+    --bg: #0f1419;
+    --surface: #182028;
+    --surface-2: #1f2933;
+    --text: #e6edf3;
+    --muted: #93a1b0;
+    --border: #2d3a46;
+    --accent: #2dd4bf;
+    --accent-text: #062a26;
+    --accent-soft: #123b37;
+    --danger: #f87171;
+    --s-bg: #14532d; --s-fg: #bbf7d0;
+    --i-bg: #713f12; --i-fg: #fde68a;
+    --r-bg: #7f1d1d; --r-fg: #fecaca;
+    --na-bg: #374151; --na-fg: #d1d5db;
+    color-scheme: dark;
+  }
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
@@ -247,6 +265,10 @@ kbd { font: 0.85em ui-monospace, monospace; background: var(--surface-2); border
 .choose-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
 .choose-item { justify-content: space-between; text-align: left; }
 .update-banner { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: var(--accent-soft); border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+/* Theme toggle in the top bar (theme.js) */
+.theme-choices { display: flex; gap: 18px; flex-wrap: wrap; margin: 4px 0; }
+.theme-toggle { min-width: 36px; justify-content: center; padding-inline: 8px; font-size: 1rem; line-height: 1; }
+
 /* Drive status pill in the top bar */
 .drive-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; font-weight: 600; }
 .drive-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -550,8 +572,10 @@ label.check input { width: 18px; height: 18px; margin: 0; }
 /* Motility phenotype (phenotype-ui.js): grey = negative, three blues = positive categories (light -> dark). */
 :root { --ph-lo-bg: #e0f2fe; --ph-lo-fg: #075985; --ph-mid-bg: #7dd3fc; --ph-mid-fg: #0c4a6e; --ph-hi-bg: #0369a1; --ph-hi-fg: #ffffff; }
 @media (prefers-color-scheme: dark) {
-  :root { --ph-lo-bg: #0c4a6e; --ph-lo-fg: #bae6fd; --ph-mid-bg: #0369a1; --ph-mid-fg: #e0f2fe; --ph-hi-bg: #7dd3fc; --ph-hi-fg: #082f49; }
+  :root:not([data-theme="light"]) { --ph-lo-bg: #0c4a6e; --ph-lo-fg: #bae6fd; --ph-mid-bg: #0369a1; --ph-mid-fg: #e0f2fe; --ph-hi-bg: #7dd3fc; --ph-hi-fg: #082f49; }
 }
+/* Dark theme chosen by hand (theme toggle), whatever the system setting. */
+:root[data-theme="dark"] { --ph-lo-bg: #0c4a6e; --ph-lo-fg: #bae6fd; --ph-mid-bg: #0369a1; --ph-mid-fg: #e0f2fe; --ph-hi-bg: #7dd3fc; --ph-hi-fg: #082f49; }
 .ph-neg { background: var(--na-bg); color: var(--na-fg); }
 .ph-lo { background: var(--ph-lo-bg); color: var(--ph-lo-fg); }
 .ph-mid { background: var(--ph-mid-bg); color: var(--ph-mid-fg); }

@@ -198,7 +198,13 @@ export async function render(view, { expId }, ctx) {
     const cols = visibleColumns(settings, exp);
     let phenotypes = classifyImages(images, exp, settings);
     const phCells = new Map(); // image id -> { badge, ratio } cells, refreshed in place after inline metadata edits
-    const warnings = () => [conflictWarning(images, exp, settings), phenotypeWarning(images, exp, settings, phenotypes)].filter(Boolean);
+    const conflictOpts = {
+      // Select the images of one value and open the bulk editor, to fix the metadata of those images.
+      onSelect: async (ids) => { selected.clear(); ids.forEach((id) => selected.add(id)); await bulkEdit(); await draw(); },
+      // The differences are intended (e.g. two agar concentrations compared on purpose): hide until they change.
+      onDismiss: async (signature) => { exp.conflictsAck = signature; try { await db.putExperiment(exp); } catch (e) { showError(e); } refreshWarning(); },
+    };
+    const warnings = () => [conflictWarning(images, exp, settings, conflictOpts), phenotypeWarning(images, exp, settings, phenotypes)].filter(Boolean);
     const warningSlot = h("div", { class: "warning-slot" }, warnings());
     const phSlot = h("div");
     const drawPhenotypeCard = (open = phSlot.querySelector("details")?.open ?? phenotypeOpen) =>

@@ -5,6 +5,7 @@ import { t } from "../i18n.js";
 import { isPersisted, requestPersistence } from "../pwa.js";
 import { analyzerSection } from "../deepmotility/settings-section.js";
 import { phenotypeSettingsSection } from "../phenotype-ui.js";
+import { THEMES, getTheme, setTheme } from "../theme.js";
 import { confirmDialog, showError, toast } from "../ui.js";
 
 export async function render(view, _params, ctx) {
@@ -49,5 +50,17 @@ export async function render(view, _params, ctx) {
         }
       } }, t("deleteAll"))));
 
-  view.replaceChildren(h("div", { class: "page-head" }, h("h1", null, t("settings"))), h("div", { class: "settings-page" }, form, await analyzerSection(ctx), phenotypeSettingsSection(ctx), storage));
+  view.replaceChildren(h("div", { class: "page-head" }, h("h1", null, t("settings"))), h("div", { class: "settings-page" }, form, appearanceCard(), await analyzerSection(ctx), phenotypeSettingsSection(ctx), storage));
+}
+
+/** Appearance: light, dark or like the system (stored on this device, see theme.js). */
+function appearanceCard() {
+  const current = getTheme();
+  return h("section", { class: "card" },
+    h("h2", null, t("appearance")),
+    h("div", { class: "theme-choices", role: "radiogroup" }, THEMES.map((th) =>
+      h("label", { class: "check" },
+        h("input", { type: "radio", name: "theme", value: th, checked: th === current, onchange: () => setTheme(th) }),
+        t(`theme_${th}`)))),
+    h("p", { class: "small muted" }, t("appearanceHelp")));
 }

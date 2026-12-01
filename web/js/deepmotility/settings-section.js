@@ -1,4 +1,4 @@
-// Settings card: which analyzer "Analyse" uses (built-in or Deep-Motility), and the downloaded models.
+// Settings card: which analyzer "Analyse" uses (Deep-Motility by default, or the built-in one), and the downloaded models.
 import * as db from "../db.js";
 import { h } from "../dom.js";
 import { t } from "../i18n.js";
@@ -17,13 +17,10 @@ export async function analyzerSection(ctx) {
 
   async function draw() {
     const cached = supported && (await isModelCached());
-    const current = ctx.settings.analyzer === "deepmotility" && cached ? "deepmotility" : "builtin";
+    const current = (ctx.settings.analyzer ?? "deepmotility") === "deepmotility" && supported ? "deepmotility" : "builtin";
     const option = (value, label, help, disabled = false) => h("label", { class: "radio-row", style: { display: "flex", flexDirection: "row", gap: "8px", alignItems: "flex-start" } },
       h("input", { type: "radio", name: "analyzer", value, checked: current === value, disabled, style: { width: "auto", marginTop: "4px" },
         onchange: async () => {
-          if (value === "deepmotility" && !cached) {
-            try { if (!(await ensureModel())) return draw(); } catch (e) { showError(e); return draw(); }
-          }
           await save(value);
           draw();
         } }),
@@ -35,10 +32,10 @@ export async function analyzerSection(ctx) {
         option("builtin", t("dmAnalyzerBuiltin"), t("dmAnalyzerBuiltinHelp")),
         option("deepmotility", t("dmAnalyzerDeep"), t("dmAnalyzerDeepHelp", { mb: downloadMb(), s: "0.5" }), !supported)),
       !supported ? h("p", { class: "small muted" }, t("dmUnsupported"))
-        : h("p", null, t("dmModelState"), " ", cached ? h("b", null, t("dmModelReady")) : t("dmModelMissing"), " ",
+        : h("p", null, t("dmModelState"), " ", cached ? h("b", null, t("dmModelReady")) : t("dmModelMissingAuto", { mb: downloadMb() }), " ",
           cached
             ? h("button", { class: "link", onclick: async () => {
-              try { await removeModel(); if (ctx.settings.analyzer === "deepmotility") await save("builtin"); toast(t("dmRemoved")); } catch (e) { showError(e); }
+              try { await removeModel(); toast(t("dmRemoved")); } catch (e) { showError(e); }
               draw();
             } }, t("dmRemove"))
             : h("button", { class: "link", onclick: async () => { try { await ensureModel(); } catch (e) { showError(e); } draw(); } }, t("dmDownload"))));

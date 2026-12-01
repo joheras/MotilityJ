@@ -3,7 +3,7 @@
 import { TABLE_COLUMNS, visibleColumns } from "./columns.js";
 import { h } from "./dom.js";
 import { t } from "./i18n.js";
-import { EXPERIMENT_FIELDS, IMAGE_FIELDS, conflicts, fieldDef, isEmpty, parseValue } from "./metadata.js";
+import { EXPERIMENT_FIELDS, IMAGE_FIELDS, conflicts, effectiveMeta, fieldDef, isEmpty, parseValue } from "./metadata.js";
 import { modal } from "./ui.js";
 
 export const fieldLabel = (def) => t(`meta_${def.key}`);
@@ -122,12 +122,39 @@ export function columnsDialog(settings) {
       h("button", { type: "submit", class: "primary" }, t("ok")))));
 }
 
-/** Warning when images of the experiment have different assay type, agar % or plate diameter; null otherwise. */
-export function conflictWarning(images, exp, settings) {
+/** Fingerprint of the current differences, so that a warning hidden as intentional comes back when they change. */
+export const conflictSignature = (list) => list.map(({ key, values }) => `${key}=${values.map(String).sort().join("|")}`).join(";");
+
+/**
+ * Warning when images of the experiment have a different assay type, agar % or plate diameter; null otherwise,
+ * or when the user marked exactly these differences as intentional (exp.conflictsAck).
+ * Says what differs (with image counts), why it matters and what to do: select the images of one value to fix
+ * their metadata (opts.onSelect(ids)), or keep it and hide the warning (opts.onDismiss(signature)).
+ */
+export function conflictWarning(images, exp, settings, { onSelect = null, onDismiss = null } = {}) {
   const list = conflicts(images, exp, settings);
   if (!list.length) return null;
+  const signature = conflictSignature(list);
+  if (exp.conflictsAck === signature) return null;
+  const groups = (key) => {
+    const by = new Map();
+    for (const img of images) {
+      const v = effectiveMeta(img, exp, settings)[key];
+      const k = isEmpty(v) ? "" : String(v);
+      if (!by.has(k)) by.set(k, { value: isEmpty(v) ? null : v, ids: [] });
+      by.get(k).ids.push(img.id);
+    }
+    return [...by.values()].sort((a, b) => b.ids.length - a.ids.length);
+  };
   return h("div", { class: "warn meta-warning", role: "note" },
     h("b", null, "⚠ ", t("conflictTitle")), " ", t("conflictLead"),
-    h("ul", null, list.map(({ key, values, unset }) => h("li", null, h("b", null, fieldLabel(fieldDef(key))), ": ",
-      values.map((v) => formatMeta(key, v)).join(" · "), unset ? ` ${t("conflictUnset")}` : ""))));
+    h("ul", null, list.map(({ key }) => h("li", null, h("b", null, fieldLabel(fieldDef(key))), ": ",
+      groups(key).map(({ value, ids }, i) => [i ? " · " : "",
+        onSelect
+          ? h("button", { type: "button", class: "link", title: t("conflictSelectHint"), onclick: () => onSelect(ids) },
+            value == null ? t("conflictNoValue") : formatMeta(key, value), ` (${t("nImages", { n: ids.length })})`)
+          : [value == null ? t("conflictNoValue") : formatMeta(key, value), ` (${t("nImages", { n: ids.length })})`]])))),
+    h("p", { class: "small" }, t("conflictWhatToDo")),
+    onDismiss ? h("div", { class: "actions" },
+      h("button", { type: "button", class: "small", onclick: () => onDismiss(signature) }, t("conflictIntended"))) : null);
 }

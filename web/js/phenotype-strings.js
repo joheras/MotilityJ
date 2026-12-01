@@ -22,14 +22,14 @@ export const strings = {
 
   // warnings (per image) and per experiment
   ph_w_notAnalysed: "not analysed",
-  ph_w_noMeasure: "no scale: the measure needs the plate or a manual scale",
-  ph_w_noAssayType: "no assay type: set it in Assay conditions",
-  ph_w_noRule: "no chosen rule set for this assay type",
-  ph_w_refMissing: "no reference image",
+  ph_w_noMeasure: "no scale: check the plate circle on the review page, or set a manual scale in Settings",
+  ph_w_noAssayType: "no assay type: set it in Assay conditions (all images) or with Edit metadata (some images)",
+  ph_w_noRule: "no rule set chosen for this assay type: add one in Motility phenotype",
+  ph_w_refMissing: "no reference image: add plates of the reference strain with the same assay type and incubation time",
   ph_w_refFew: "only one reference image (n < 2): the ratio is uncertain",
   phWarnTitle: "Phenotype reference:",
-  phWarnMissing: "{rule}: no analysed image of {field} = {value} ({context}); {images} image(s) cannot be classified.",
-  phWarnFew: "{rule}: only one analysed image of {field} = {value} ({context}); {images} ratio(s) rely on n = 1.",
+  phWarnMissing: "{rule}: no analysed image of {field} = {value} ({context}), so {images} image(s) cannot be classified. Add and analyse plates of the reference with the same conditions, check how its {field} is written in the images, or change the reference in Motility phenotype.",
+  phWarnFew: "{rule}: only one analysed image of {field} = {value} ({context}), so {images} ratio(s) rely on a single plate. Add at least one more reference plate.",
   phCtxAssay: "assay {assay}",
 
   // rule set fields

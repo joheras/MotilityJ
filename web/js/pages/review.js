@@ -13,6 +13,7 @@ import { classifyPhenotype } from "../phenotype.js";
 import { reviewPhenotype } from "../phenotype-ui.js";
 import { imageMetaFields } from "../metadata-ui.js";
 import { qualityBadge, qualityList } from "../quality-ui.js";
+import { needsReview } from "../thumbs.js";
 import { busy, confirmDialog, idle, showError, toast } from "../ui.js";
 
 const MODES = ["view", "vertices", "draw", "plate", "sam"];
@@ -438,7 +439,16 @@ export async function render(view, { expId, imageId }, ctx) {
     samClearBtn.disabled = !samPrompts.box && !samPrompts.points.length;
     statusEl.replaceChildren(!result ? h("span", { class: "badge cat-na" }, t("notAnalysed"))
       : result.edited ? h("span", { class: "auto review" }, t("editedByHand"))
-        : h("span", { class: "auto" }, t("automatic"), result.confidence != null ? ` · ${t("confidence")} ${Math.round(result.confidence * 100)}%` : ""));
+        : h("span", { class: "auto" }, t("automatic"), result.confidence != null ? ` · ${t("confidence")} ${Math.round(result.confidence * 100)}%` : "",
+          result.checked ? ` · ✓ ${t("checkedByUser")}` : ""),
+      // An unsure automatic result says so and how to resolve it: correct it, or confirm it as it is.
+      needsReview(result) ? h("div", { class: "warn review-unsure" }, t("reviewUnsure", { pct: Math.round(result.confidence * 100) }), " ",
+        h("button", { class: "small primary", title: t("looksRightHint"), onclick: () => {
+          pushUndo(snapshot());
+          result.checked = true;
+          updatePanel();
+          scheduleSave();
+        } }, t("looksRight"))) : "");
     navClass.replaceChildren(result ? t(result.klass) : t("pending"));
     updateArea();
   }

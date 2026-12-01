@@ -5,7 +5,7 @@ import { h, s } from "./dom.js";
 
 export const REVIEW_CONFIDENCE = 0.8; // below this an unedited automatic result is flagged for review
 
-export const needsReview = (result) => !!result && !result.edited && result.confidence != null && result.confidence < REVIEW_CONFIDENCE;
+export const needsReview = (result) => !!result && !result.edited && !result.checked && result.confidence != null && result.confidence < REVIEW_CONFIDENCE;
 
 export function overlayThumb(img, url, { className = "thumb-frame" } = {}) {
   const r = img.result;
