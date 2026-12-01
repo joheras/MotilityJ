@@ -35,7 +35,7 @@ const en = {
 
   // experiment page
   addImages: "Add images", dropHere: "Drop images here or click to choose",
-  dropFormats: "JPEG, PNG, WebP or TIFF. Large images are reduced to 2000 pixels.",
+  dropFormats: "JPEG, PNG, WebP, TIFF or Bio-Rad .1sc. Large images are reduced to 2000 pixels.",
   takePhoto: "Take photo", chooseFiles: "Choose files",
   importingN: "Importing image {i} of {n}…", imagesAdded: "{n} image(s) added.",
   skippedFiles: "{n} file(s) skipped: not images.", unsupportedFile: "{name}: this image format cannot be read in this browser.",
@@ -368,6 +368,7 @@ const en = {
   </ul>`,
   help_formats_title: "Image formats",
   help_formats_html: `<p>JPEG, PNG, WebP and the other formats of your browser are read directly. <b>TIFF</b> files are read by MotilityJ itself: 8 or 16 bits, grey, RGB or palette, in strips or tiles, uncompressed or compressed with LZW, PackBits, Deflate (ZIP) or JPEG. Not supported: BigTIFF, separate colour planes, floating-point samples and old-style JPEG; convert those to PNG first. Only the first page of a multi-page TIFF is used. iPhone HEIC photos taken from the app are converted to JPEG by the phone.</p>
+  <p><b>Bio-Rad .1sc</b> files (Quantity One, e.g. from a Gel Doc imager) are read directly too: the 12–16-bit scan is converted to 8 bits with an automatic contrast stretch, and its scan date is kept as the capture time (useful for time series). Only Intel-order files are supported.</p>
   <p>Images are stored reduced to at most 2000 pixels on the longest side, which is enough for the analysis and keeps the browser storage small. The manual scale (pixels per mm) refers to the original image.</p>`,
   help_photos_title: "How to photograph plates",
   help_photos_html: `<p>The analysis is only as good as the photo. A few minutes setting up a fixed place to take the photos pays off:</p>

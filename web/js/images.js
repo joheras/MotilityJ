@@ -1,11 +1,12 @@
-// Image import: decode (JPEG, PNG, WebP, … natively; TIFF with js/tiff.js), downscale to MAX_SIDE,
+// Image import: decode (JPEG, PNG, WebP, … natively; TIFF with js/tiff.js; Bio-Rad .1sc with js/onesc.js), downscale to MAX_SIDE,
 // thumbnail; and decoding stored images back to ImageData for the analysis.
 import { readCaptureTime } from "./exif.js";
+import { decodeOneSc, isOneScBytes } from "./onesc.js";
 import { decodeTiff, isTiffBytes } from "./tiff.js";
 
 export const MAX_SIDE = 2000;
 const THUMB_SIDE = 256;
-export const ACCEPT = "image/*,.tif,.tiff";
+export const ACCEPT = "image/*,.tif,.tiff,.1sc";
 
 function canvasOf(w, h) {
   const c = document.createElement("canvas");
@@ -17,7 +18,14 @@ const toBlob = (canvas, type, quality) => new Promise((resolve, reject) =>
   canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Cannot encode the image"))), type, quality));
 
 async function decode(file) {
-  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+  if (isOneScBytes(head)) { // Bio-Rad Quantity One scan (Gel Doc): 16-bit, stretched to 8 bits
+    const r = decodeOneSc(await file.arrayBuffer());
+    const c = canvasOf(r.width, r.height);
+    c.getContext("2d").putImageData(r.imageData, 0, 0);
+    return { source: c, width: c.width, height: c.height, tiff: true,
+      info: { format: "1sc", scanner: r.scanner, mmPerPx: r.mmPerPx, bits: r.bitsUsed }, capturedAt: r.capturedAt };
+  }
   if (isTiffBytes(head)) {
     const data = await decodeTiff(await file.arrayBuffer());
     const c = canvasOf(data.width, data.height);
@@ -42,7 +50,7 @@ function draw(source, w, h) {
 
 /** Returns the fields of an image record (without ids) for a picked/dropped/captured file. */
 export async function importFile(file) {
-  const { source, width, height, tiff } = await decode(file);
+  const { source, width, height, tiff, info = null, capturedAt: scanTime = null } = await decode(file);
   const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
   const w = Math.round(width * scale), h = Math.round(height * scale);
   let blob;
@@ -52,8 +60,9 @@ export async function importFile(file) {
   const thumb = await toBlob(draw(source, Math.max(1, Math.round(width * ts * scale)), Math.max(1, Math.round(height * ts * scale))), "image/jpeg", 0.8);
   source.close?.();
   // Capture time for time series: EXIF of the original file, else its last-modified time.
-  const capturedAt = (await readCaptureTime(file)) ?? (file.lastModified || null);
-  return { blob, thumb, width: w, height: h, origWidth: width, origHeight: height, scale: w / width, capturedAt };
+  const capturedAt = scanTime ?? (await readCaptureTime(file)) ?? (file.lastModified || null);
+  // source: where the image came from when it is not a plain photo (.1sc: scanner and its calibrated mm/px).
+  return { blob, thumb, width: w, height: h, origWidth: width, origHeight: height, scale: w / width, capturedAt, ...(info ? { source: info } : {}) };
 }
 
 export async function blobToImageData(blob) {
@@ -63,4 +72,4 @@ export async function blobToImageData(blob) {
   return c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
 }
 
-export const isImageFile = (f) => f.type.startsWith("image/") || /\.(tiff?|jpe?g|png|webp|bmp|gif)$/i.test(f.name);
+export const isImageFile = (f) => f.type.startsWith("image/") || /\.(tiff?|jpe?g|png|webp|bmp|gif|1sc)$/i.test(f.name);
