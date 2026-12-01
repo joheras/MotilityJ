@@ -4,6 +4,7 @@ import { buildComparison } from "./compare.js";
 import { t } from "./i18n.js";
 import { measure } from "./measure.js";
 import { EXPERIMENT_FIELDS, IMAGE_FIELDS, effectiveMeta, fieldDef, measureSettings } from "./metadata.js";
+import { experimentTemplate, groupKeyOf, groupingOf } from "./namegroups.js";
 import { activeRuleSets, classifyImages } from "./phenotype.js";
 
 /** Context of one image row: effective metadata, measurements and, when given, the % inhibition vs its control
@@ -112,15 +113,23 @@ const TIDY_PHENOTYPE = [
   ["phenotype_warnings", (c) => c.ph?.warnings?.join(";") ?? ""],
 ];
 
+// Added when an experiment of the export is grouped (Group by, namegroups.js): the grouping and the image's group.
+const TIDY_GROUP = [
+  ["group_by", (c) => (groupingOf(c.exp).by === "none" ? "" : groupingOf(c.exp).by)],
+  ["group", (c) => { const { by } = groupingOf(c.exp); return by === "none" ? "" : groupKeyOf(by, c, c.groupTpl) ?? ""; }],
+];
+
 /** Tidy rows (header first) of the images of one or more experiments: [{ exp, images }]. */
 export function tidyRows(groups, settings) {
-  const cols = groups.some(({ exp }) => activeRuleSets(exp, settings).length) ? [...TIDY, ...TIDY_PHENOTYPE] : TIDY;
+  const grouped = groups.some(({ exp }) => groupingOf(exp).by !== "none");
+  const cols = [...TIDY, ...(groups.some(({ exp }) => activeRuleSets(exp, settings).length) ? TIDY_PHENOTYPE : []), ...(grouped ? TIDY_GROUP : [])];
   const rows = [cols.map(([name]) => name)];
   for (const { exp, images } of groups) {
     const cmp = buildComparison(images, exp, settings);
     const phenotypes = classifyImages(images, exp, settings);
+    const groupTpl = grouped ? experimentTemplate(exp) : null;
     for (const img of images) {
-      const c = rowContext(img, exp, settings, { cmp, phenotypes });
+      const c = { ...rowContext(img, exp, settings, { cmp, phenotypes }), groupTpl };
       rows.push(cols.map(([, f]) => f(c)));
     }
   }

@@ -14,6 +14,8 @@ import { ACCEPT, importFile, isImageFile } from "../images.js";
 import { fieldDef, isEmpty } from "../metadata.js";
 import { takeBulkEditShortcut } from "../bulk-edit-link.js";
 import { assayCard, bulkEditDialog, columnsDialog, conflictWarning, formatMeta, metaInput } from "../metadata-ui.js";
+import { applyPlan, experimentTemplate, groupImages, groupingOf, isStructured, proposeTemplate, undoPlan } from "../namegroups.js";
+import { collapseButton, groupControls, groupId, groupLabel, nameMetaDialog, nameOffer, summaryParts } from "../namegroups-ui.js";
 import { classifyImages } from "../phenotype.js";
 import { phenotypeBadge, phenotypeCard, phenotypeWarning, ratioText } from "../phenotype-ui.js";
 import { requestPersistence } from "../pwa.js";
@@ -43,12 +45,15 @@ export async function render(view, { expId }, ctx) {
   let images = [];
   const urls = [];
   const selected = new Set();
+  const collapsed = new Set(); // ids of collapsed groups (namegroups-ui.groupId)
+  let offer = null; // { ids, proposal }: offer to fill metadata from the names of just-imported images
 
   async function addFiles(files) {
     const list = files.filter(isImageFile);
     const skipped = files.length - list.length;
     const errors = [];
     let warned = 0;
+    const newIds = [];
     requestPersistence();
     try {
       for (let i = 0; i < list.length; i++) {
@@ -58,7 +63,9 @@ export async function render(view, { expId }, ctx) {
           // Photo quality check on the stored copy (non-blocking: the image is added anyway).
           const quality = storedQuality(await checkPhoto(fields.blob, { origWidth: fields.origWidth }).catch(() => null), fields.width);
           if (quality?.items.length) warned++;
-          await db.putImage({ id: db.newId(), experimentId: exp.id, name: list[i].name || `photo-${Date.now()}.jpg`, added: Date.now() + i, notes: "", meta: {}, result: null, ...fields, quality });
+          const id = db.newId();
+          newIds.push(id);
+          await db.putImage({ id, experimentId: exp.id, name: list[i].name || `photo-${Date.now()}.jpg`, added: Date.now() + i, notes: "", meta: {}, result: null, ...fields, quality });
         } catch (e) {
           errors.push(e.message === "unsupported" ? t("unsupportedFile", { name: list[i].name }) : `${list[i].name}: ${e.message}`);
         }
@@ -70,6 +77,44 @@ export async function render(view, { expId }, ctx) {
     if (warned) toast(t("qualityImported", { n: warned }));
     if (skipped) toast(t("skippedFiles", { n: skipped }), "error");
     errors.forEach((e) => toast(e, "error"));
+    // Names such as "G062 a 0.5", "G062 b 0.5"…: offer to fill strain, replicate and agar % from them.
+    const proposal = newIds.length >= 2 ? proposeTemplate((await db.listImages(exp.id)).filter((i) => newIds.includes(i.id)).map((i) => i.name)) : null;
+    offer = isStructured(proposal) ? { ids: newIds, proposal } : offer;
+    await draw();
+  }
+
+  async function namesToMeta(list = images) {
+    const res = await nameMetaDialog(list, exp);
+    if (!res) return;
+    const { changed, undo } = applyPlan(res.plan);
+    try {
+      for (const img of changed) await db.putImage(img);
+      exp.nameTemplate = res.template;
+      if (changed.length) exp.nameUndo = { n: changed.length, images: undo };
+      exp.updated = Date.now();
+      await db.putExperiment(exp);
+      toast(t("ngApplied", { n: changed.length }), "ok");
+    } catch (e) { showError(e); }
+    offer = null;
+    await draw();
+  }
+
+  async function undoNames() {
+    if (!exp.nameUndo) return;
+    const restored = undoPlan(images, exp.nameUndo.images);
+    try {
+      for (const img of restored) await db.putImage(img);
+      delete exp.nameUndo;
+      exp.updated = Date.now();
+      await db.putExperiment(exp);
+      toast(t("ngUndone", { n: restored.length }), "ok");
+    } catch (e) { showError(e); }
+    await draw();
+  }
+
+  async function setGrouping(grouping) {
+    exp.grouping = grouping;
+    try { await db.putExperiment(exp); } catch (e) { showError(e); }
     await draw();
   }
 
@@ -186,14 +231,19 @@ export async function render(view, { expId }, ctx) {
       h("div", { class: "photo-buttons" }, camera(), chooser(),
         driveEnabled() ? h("a", { class: "button", href: `#/inbox/${exp.id}` }, "☁ ", t("driveInbox")) : null));
 
-    const thumbs = images.map((img) => {
-      const url = URL.createObjectURL(img.thumb || img.blob);
-      urls.push(url);
+    const urlOf = new Map();
+    const thumb = (img) => {
+      const url = urlOf.get(img.id);
       return h("a", { class: "plate-thumb", href: `#/e/${exp.id}/i/${img.id}`, title: img.name },
         overlayThumb(img, url),
         h("span", { class: "thumb-name" }, img.name),
         h("span", { class: "thumb-badges" }, classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality)));
-    });
+    };
+    for (const img of images) {
+      const url = URL.createObjectURL(img.thumb || img.blob);
+      urls.push(url);
+      urlOf.set(img.id, url);
+    }
 
     const cols = visibleColumns(settings, exp);
     let phenotypes = classifyImages(images, exp, settings);
@@ -249,8 +299,15 @@ export async function render(view, { expId }, ctx) {
       return h("td", { class: "num" }, v == null ? (img.result ? "—" : "") : fmtNumber(v, col.digits));
     };
 
-    const rows = images.map((img) => {
-      const c = rowContext(img, exp, settings, { cmp, phenotypes });
+    // Groups (Group by): the table, the phone list and the gallery are split the same way.
+    const grouping = groupingOf(exp);
+    const grouped = grouping.by !== "none";
+    const groups = groupImages(images.map((img) => rowContext(img, exp, settings, { cmp, phenotypes })), grouping, experimentTemplate(exp));
+    const gAttrs = (g, cls) => ({ class: [cls, grouped && collapsed.has(groupId(g.key)) ? "collapsed" : null], dataset: grouped ? { gid: groupId(g.key) } : null });
+    const groupTitle = (g) => [collapseButton(view, groupId(g.key), collapsed), " ", h("b", { class: "group-name" }, groupLabel(grouping.by, g.key)), " ",
+      h("span", { class: "muted small group-summary" }, summaryParts(g.summary).join(" · "))];
+
+    const row = (img, c) => {
       const box = h("input", { type: "checkbox", checked: selected.has(img.id), "aria-label": t("selectImage", { name: img.name }),
         onchange: () => { box.checked ? selected.add(img.id) : selected.delete(img.id); draw(); } });
       return h("tr", { class: selected.has(img.id) ? "selected" : null },
@@ -262,21 +319,37 @@ export async function render(view, { expId }, ctx) {
           onclick: async () => {
             if (await confirmDialog(t("removeImageConfirm", { name: img.name }), { ok: t("remove"), danger: true })) { await db.deleteImage(img.id); await draw(); }
           } }, "✕")));
-    });
+    };
+    const groupRow = (g) => {
+      const ids = g.items.map((c) => c.img.id);
+      const box = h("input", { type: "checkbox", "aria-label": t("ngSelectGroup", { g: groupLabel(grouping.by, g.key) }), checked: ids.every((id) => selected.has(id)),
+        onchange: () => { ids.forEach((id) => (box.checked ? selected.add(id) : selected.delete(id))); draw(); } });
+      box.indeterminate = !box.checked && ids.some((id) => selected.has(id));
+      return h("tr", { class: "group-row" }, h("td", { class: "sel-cell" }, box), h("td", { colspan: cols.length + 3 }, groupTitle(g)));
+    };
+    const tbodies = groups.map((g) => h("tbody", gAttrs(g, "group-body"), grouped ? groupRow(g) : null, g.items.map((c) => row(c.img, c))));
 
     // Phones: a compact list (thumbnail with outline, class, area) instead of the wide table.
-    const phoneList = h("ul", { class: "result-list" }, images.map((img, i) => {
-      const m = rowContext(img, exp, settings).m;
-      return h("li", null, h("a", { href: `#/e/${exp.id}/i/${img.id}` },
-        overlayThumb(img, urls[i], { className: "thumb-frame small" }),
+    const phoneItem = ({ img, m }) => h("li", null, h("a", { href: `#/e/${exp.id}/i/${img.id}` },
+        overlayThumb(img, urlOf.get(img.id), { className: "thumb-frame small" }),
         h("span", { class: "rl-main" }, h("span", { class: "rl-name" }, img.name),
           h("span", { class: "thumb-badges" }, classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality), phenotypeBadge(phenotypes.get(img.id), settings))),
         h("span", { class: "rl-area num" }, m?.areaMm2 != null ? h("span", null, fmtNumber(m.areaMm2, 1), h("small", null, " mm²")) : "")));
-    }));
+    const phoneList = h("ul", { class: "result-list" }, grouped
+      ? groups.map((g) => h("li", gAttrs(g, "rl-group"), h("div", { class: "rl-group-head" }, groupTitle(g)), h("ul", { class: "rl-items" }, g.items.map(phoneItem))))
+      : groups[0].items.map(phoneItem));
 
     const tableTools = h("div", { class: "table-tools" },
       h("button", { class: "small", onclick: bulkEdit, disabled: !selected.size, title: t("bulkEditHint") }, "✎ ", selected.size ? t("bulkEditN", { n: selected.size }) : t("bulkEdit")),
-      h("button", { class: "small", onclick: chooseColumns }, "▦ ", t("columns")));
+      h("button", { class: "small", onclick: chooseColumns }, "▦ ", t("columns")),
+      h("button", { class: "small", onclick: () => namesToMeta(), title: t("ngButtonHint") }, "🏷 ", t("ngButton")),
+      exp.nameUndo ? h("button", { class: "small", onclick: undoNames, title: t("ngUndoHint", { n: exp.nameUndo.n }) }, "↶ ", t("ngUndo")) : null,
+      groupControls(grouping, { hasTemplate: !!experimentTemplate(exp) }, setGrouping),
+      grouped ? h("span", { class: "muted small" }, t("ngNGroups", { n: groups.length })) : null);
+    const freshImages = offer ? images.filter((i) => offer.ids.includes(i.id)) : [];
+    const offerEl = freshImages.length >= 2
+      ? nameOffer(freshImages, offer.proposal, () => namesToMeta(freshImages), () => { offer = null; offerEl.remove(); })
+      : null;
 
     const diam = exp.meta?.plateDiameterMm > 0 ? exp.meta.plateDiameterMm : settings.plateDiameterMm;
     const results = h("section", { class: "card" },
@@ -284,19 +357,22 @@ export async function render(view, { expId }, ctx) {
         h("h2", null, t("results")),
         images.length ? h("span", { class: "muted small" }, t("summary", { c: nComplete, i: done - nComplete, p: pending })) : null),
       warningSlot,
+      offerEl,
       images.length ? tableTools : null,
       images.length
         ? h("div", { class: "table-wrap" }, h("table", { class: "results" },
           h("thead", null, h("tr", null, h("th", { class: "sel-cell" }, selectAll), h("th", null, t("colFile")), h("th", null, t("colClass")),
             cols.map((col) => h("th", { class: col.num ? "num" : null, title: col.label() }, col.header())), h("th"))),
-          h("tbody", null, rows)))
+          tbodies))
         : h("p", { class: "muted" }, t("noImagesYet")),
       images.length ? phoneList : null,
       images.length ? h("p", { class: "muted small" }, t("areaNote", { d: diam }),
         settings.manualPxPerMm > 0 ? ` ${t("manualScaleActive", { s: settings.manualPxPerMm })}` : "", " ", h("a", { href: "#/settings" }, t("settings"))) : null);
 
     const series = await seriesCard(exp, images, settings, draw, urls);
-    const gallery = images.length ? h("section", { class: "card" }, h("h2", null, t("images")), h("div", { class: "plates" }, thumbs)) : null;
+    const gallery = images.length ? h("section", { class: "card" }, h("h2", null, t("images")), grouped
+      ? groups.map((g) => h("div", gAttrs(g, "gallery-group"), h("h3", { class: "group-head" }, groupTitle(g)), h("div", { class: "plates" }, g.items.map((c) => thumb(c.img)))))
+      : h("div", { class: "plates" }, images.map(thumb))) : null;
 
     // Phones: main actions in a bar at the bottom of the screen.
     const bottom = h("div", { class: "nav bottom-bar" }, camera(), chooser("button bottom-choose"),
