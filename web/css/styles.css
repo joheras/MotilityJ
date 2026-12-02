@@ -760,8 +760,9 @@ tbody.collapsed tr:not(.group-row) { display: none; }
 .sync-status { margin: 0; }
 .sync-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .sync-box h3 { margin: 0; }
-.sync-conflicts { background: color-mix(in srgb, var(--i-bg) 50%, var(--surface)); }
-.sync-conflicts ul, .share-people, .sync-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sync-replaced > summary { cursor: pointer; color: var(--muted); }
+.sync-replaced[open] { gap: 8px; }
+.sync-replaced ul, .share-people, .sync-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .share-people li, .sync-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .share-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
 .share-form > input, .share-form > button { grid-column: 1 / -1; }

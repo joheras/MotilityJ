@@ -377,39 +377,62 @@ await test("sync: experiment fields and series edits travel too; new images are 
   eq((await imgsOf(devB)).map((i) => i.id), ["img1", "img2", "img3"], "images");
 });
 
-await test("sync: conflict on one image -> last edit wins, the other version is kept and can be restored", async () => {
+await test("sync: edited on both computers -> the edit made on this computer wins, no conflict status; the replaced version can be restored", async () => {
   const a2 = (await imgsOf(devA))[1], b2 = (await imgsOf(devB))[1];
   await devA.putImage({ ...a2, notes: "edited on A" });
-  await wait(5);
-  await devB.putImage({ ...b2, notes: "edited on B (later)" });
+  await devB.putImage({ ...b2, notes: "edited on B" });
   await A.syncAll(); // A pushes first
-  await B.syncAll(); // B: both changed -> B's edit is newer -> B wins, A's version kept in B's conflicts
+  await B.syncAll(); // B edited it too: B's own edit wins and is uploaded
   const stB = await B.state("eA");
-  eq(stB.status, "conflict", "status conflict");
-  eq([stB.conflicts.length, stB.conflicts[0].kind, stB.conflicts[0].kept, stB.conflicts[0].lost.notes, stB.conflicts[0].device], [1, "image", "local", "edited on A", "Lab PC"], "conflict entry");
+  eq(stB.status, "synced", "no conflict status");
+  eq((await imgsOf(devB))[1].notes, "edited on B", "B keeps its edit");
+  eq([stB.conflicts.length, stB.conflicts[0].kept, stB.conflicts[0].lost.notes, stB.conflicts[0].device], [1, "local", "edited on A", "Lab PC"], "replaced version kept quietly");
   await A.syncAll();
-  eq((await imgsOf(devA))[1].notes, "edited on B (later)", "winner reaches A");
-  eq((await A.state("eA")).status, "synced", "A has no conflict (it just pulled)");
+  eq((await imgsOf(devA))[1].notes, "edited on B", "A, which did not edit since, takes it");
+  eq((await A.state("eA")).status, "synced", "A synced");
   await B.restoreConflict("eA", 0);
   eq((await imgsOf(devB))[1].notes, "edited on A", "restored locally");
   await B.syncAll();
   await A.syncAll();
   eq((await imgsOf(devA))[1].notes, "edited on A", "restored version synced");
-  eq((await B.state("eA")).status, "synced", "conflict cleared");
 });
 
-await test("sync: conflict where the remote edit is newer -> remote wins locally, local version kept", async () => {
+await test("sync: the order does not matter: whichever computer synchronises its own edit last keeps it", async () => {
   const a1 = (await imgsOf(devA))[0], b1 = (await imgsOf(devB))[0];
-  await devB.putImage({ ...b1, notes: "B first" });
-  await wait(5);
-  await devA.putImage({ ...a1, notes: "A later" });
-  await A.syncAll();
+  await devB.putImage({ ...b1, notes: "B" });
+  await devA.putImage({ ...a1, notes: "A" });
   await B.syncAll();
-  const st = await B.state("eA");
-  eq([st.conflicts.at(-1).kept, st.conflicts.at(-1).lost.notes], ["remote", "B first"], "B kept the remote one");
-  eq((await imgsOf(devB))[0].notes, "A later", "B now has A's edit");
+  await A.syncAll(); // A edited it too: A's edit wins on A and in Drive
+  eq((await imgsOf(devA))[0].notes, "A", "A keeps its edit");
+  await B.syncAll(); // B did not edit since its last sync: takes Drive's (A's)
+  eq((await imgsOf(devB))[0].notes, "A", "B takes the newest Drive version");
+  eq([(await A.state("eA")).status, (await B.state("eA")).status], ["synced", "synced"], "both synced");
   await B.dismissConflicts("eA");
-  eq((await B.state("eA")).status, "synced", "dismissed");
+  await A.dismissConflicts("eA");
+});
+
+await test("sync: defaults added when a record is read (as IndexedDB does) are not edits: no false replacements", async () => {
+  // Device C normalises on read like the real app: meta gets every field, notes defaults to "".
+  const devC = memoryStore();
+  const norm = (img) => { if (img) { img.meta = { strain: null, condition: null, bioRep: null, ...(img.meta || {}) }; img.notes ??= ""; } return img; };
+  const li = devC.listImages, gi = devC.getImage;
+  devC.listImages = async (id) => (await li(id)).map(norm);
+  devC.getImage = async (id) => norm(await gi(id));
+  devC.normalizeImage = norm;
+  const C = createSyncEngine({ rest: drive.rest, store: devC, device: "Office PC" });
+  await C.syncAll();
+  await C.syncAll();
+  await A.syncAll();
+  await C.syncAll();
+  const before = fd.requests.length;
+  await C.syncAll();
+  eq(uploadsSince(before).length, 0, "nothing uploaded when nothing was edited");
+  eq((await C.state("eA")).conflicts.length, 0, "no replaced versions");
+  const [a1] = await imgsOf(devA);
+  await devA.putImage({ ...a1, notes: "A again" });
+  await A.syncAll();
+  await C.syncAll(); // C did not edit: it simply takes A's version
+  eq([(await imgsOf(devC))[0].notes, (await C.state("eA")).conflicts.length], ["A again", 0], "pulled, no replacement");
 });
 
 await test("sync: deleting an image -> tombstone, removed on the other device", async () => {
@@ -429,7 +452,7 @@ await test("sync: an edit beats a deletion made elsewhere", async () => {
   await A.syncAll(); // deletes in Drive
   await B.syncAll(); // B edited after: re-uploaded
   await A.syncAll();
-  eq((await imgsOf(devA)).map((i) => [i.id, i.notes]), [["img1", "A later"], ["img2", "still needed"]], "image back on A");
+  eq((await imgsOf(devA)).map((i) => [i.id, i.notes]), [["img1", "A again"], ["img2", "still needed"]], "image back on A");
   eq((await A.state("eA")).status, "synced", "A synced");
 });
 

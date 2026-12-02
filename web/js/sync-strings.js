@@ -20,10 +20,11 @@ export const strings = {
   syncDoneErrors: "Synchronised; {n} experiment(s) had errors.", syncStop: "Stop synchronising",
   syncStopConfirm: "Stop synchronising “{name}” on this device? Nothing is deleted: the copy in Google Drive and on other computers stays.",
   syncStopped: "This experiment is no longer synchronised on this device.",
-  syncConflicts: "Conflicts", syncConflictsLead: "The same item was changed on two devices. The most recent edit was kept; the other version is here.",
-  syncConflictItem: "{name}: kept the version from {kept}; the other one is from {from}.",
+  syncConflicts: "Versions replaced by this computer's edits ({n})",
+  syncConflictsLead: "When something was edited both here and on another computer, the version edited here is the one kept and uploaded. The versions it replaced are listed here (the last 20) in case you need one back.",
+  syncConflictItem: "{name}: kept the version from {kept}; replaced the one from {from}.",
   syncKeptLocal: "this device", syncKeptRemote: "{device}", syncAnotherDevice: "another device",
-  syncRestore: "Use this other version", syncDismiss: "Dismiss all", syncRestored: "The other version was restored; it will be synchronised.",
+  syncRestore: "Use this version instead", syncDismiss: "Clear the list", syncRestored: "The other version was restored; it will be synchronised.",
   syncAccessLead: "Google only lets MotilityJ open the Drive files you choose. Choose the files of this experiment in the next window (select all of them).",
   syncGrantAccess: "Choose the files…", syncMissing: "{n} file(s) of this experiment are not accessible yet.",
   syncExperiments: "Synchronised experiments", syncNoneYet: "No experiment is synchronised yet. Open an experiment and use ☁ Sync, or turn on “Synchronise all experiments”.",
@@ -66,7 +67,7 @@ export const strings = {
   <ul>
     <li>Each experiment has a folder in <code>MotilityJ/Experiments</code> of your Drive with <code>experiment.json</code> (metadata, series), one small record per image (results, metadata, notes) and each image and thumbnail once. Editing a result uploads only that image's record.</li>
     <li>Synchronisation runs when you connect, a few seconds after each change, when the connection comes back and every few minutes. Offline changes wait in this browser and are sent later; the status of each experiment shows <i>Synced</i>, <i>Pending</i>, <i>Conflict</i> or <i>Error</i> and the last synchronisation time.</li>
-    <li><b>Conflicts</b>: if the same image (or the experiment's details) was changed on two devices, the <b>most recent edit wins</b>; the other version is kept and listed in the sync dialog, where you can restore it. A change always wins over a deletion made elsewhere, so nothing is lost silently.</li>
+    <li><b>Edits on this computer win</b>: if an image (or the experiment's details) was edited here and also on another computer since the last synchronisation, the version edited here is uploaded and replaces the other, with no message. Anything not edited here simply takes the latest version from Drive. The replaced versions (the last 20) are kept in the sync dialog in case you need one back. A change always wins over a deletion made elsewhere.</li>
     <li>Deleting a synchronised experiment removes it from your other computers too; the files stay in Drive. <b>Stop synchronising</b> only stops this device.</li>
     <li>Google gives browser apps sessions of about an hour. MotilityJ renews them by itself: near the end of the hour (and when you open the app again) your next click asks Google for a new one for the same account, without the consent screen (Google's window may flash). If that fails, press the Drive button to reconnect; pending changes wait meanwhile.</li>
   </ul>`,

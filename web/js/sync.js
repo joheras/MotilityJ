@@ -16,11 +16,15 @@
 // hash and the Drive version it last synchronised ("base"). Local change = hash differs from the base; remote
 // change = Drive version (and content) differs from the base. Nothing has to be queued while offline: the next
 // sync finds every difference.
-// Conflicts (both sides changed the same item): LAST EDIT WINS by the items' `modified` time (db.js stamps every
-// local edit); the losing version is not lost: it is kept in the experiment's sync state (`conflicts`), the
-// status becomes "conflict" and the user can restore it or dismiss it (sync-ui.js). An edit always beats a
-// deletion (no data is lost); deletions travel as tombstones in experiment.json. Deleting a synced experiment
-// marks it deleted in Drive (files kept, so it can be recovered from Drive) and removes it from other devices.
+// Both sides changed the same item since the last sync: THIS DEVICE'S EDIT WINS (it is uploaded and replaces the
+// Drive version), without asking or flagging the experiment. The replaced version is not lost: the last
+// MAX_REPLACED are kept quietly in the sync state (`conflicts`) and can be restored from the sync dialog. An item
+// that was not edited here always takes the Drive version. An edit always beats a deletion (no data is lost);
+// deletions travel as tombstones in experiment.json. Deleting a synced experiment marks it deleted in Drive
+// (files kept, so it can be recovered from Drive) and removes it from other devices.
+// Change detection compares hashes of the CANONICAL form of a record (store.normalizeImage/normalizeExperiment,
+// then a JSON round trip), so the defaults that IndexedDB reads add, or another app version's extra fields, never
+// look like an edit.
 // Shared experiments: role "reader" never writes to Drive (local edits are overwritten by the owner's).
 //
 // Engine API:
@@ -73,11 +77,23 @@ export function experimentData(exp, series) {
 }
 function strip0(s) { const { experimentId, modified, ...rest } = s; return rest; }
 const blobSig = (b) => (b ? `${b.type}:${b.size}` : "");
+const json = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const MAX_REPLACED = 20;
 const extOf = (type) => (/png/.test(type) ? "png" : /webp/.test(type) ? "webp" : "jpg");
 const lastEdit = (exp, series) => Math.max(exp?.modified || 0, ...series.map((s) => s.modified || 0));
 
 // ------------------------------------------------------------------ engine
 export function createSyncEngine({ rest, store, device = "browser", now = () => Date.now() }) {
+  // Canonical (normalised, JSON-safe) content: what is hashed, uploaded and compared on every device.
+  const normImg = store.normalizeImage || ((x) => x);
+  const normExp = store.normalizeExperiment || ((x) => x);
+  const canonImg = (img) => { const d = json(strip(img)); return strip(json(normImg(d) || d)); };
+  const canonExpData = (exp, series) => {
+    const d = experimentData(exp, series);
+    const e = json(d.exp);
+    return { exp: strip(json(normExp(e) || e)), series: json(d.series) };
+  };
+  const replaced = (st, entry) => { st.conflicts.push(entry); if (st.conflicts.length > MAX_REPLACED) st.conflicts.splice(0, st.conflicts.length - MAX_REPLACED); };
   let states = null; // Map uid -> state
   let global = null;
   let expFolder = null;
@@ -162,24 +178,19 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
 
     // ---- experiment fields + series
     const series = await store.listSeries(local.id);
-    const localData = experimentData(local, series);
+    const localData = canonExpData(local, series);
     const localHash = hashOf(localData);
     const base = st.exp?.hash;
     const localChanged = localHash !== base;
-    const remoteData = doc ? { exp: doc.exp || {}, series: doc.series || [] } : null;
+    const remoteData = doc ? (() => { const e = json(doc.exp || {}); return { exp: strip(json(normExp(e) || e)), series: json(doc.series || []) }; })() : null;
     const remoteHash = remoteData ? hashOf(remoteData) : base;
     const remoteChanged = remoteData && remoteHash !== base;
     if (remoteChanged && (!localChanged || !writer)) {
       await applyExp(local, series, remoteData, doc.modified);
     } else if (localChanged && remoteChanged && remoteHash !== localHash) {
-      const mine = lastEdit(local, series), theirs = doc.modified || 0;
-      if (theirs > mine) {
-        st.conflicts.push({ kind: "experiment", id: st.uid, name: local.name, at: now(), kept: "remote", device: doc.device || "", lost: localData });
-        await applyExp(local, series, remoteData, doc.modified);
-      } else {
-        st.conflicts.push({ kind: "experiment", id: st.uid, name: local.name, at: now(), kept: "local", device: doc.device || "", lost: remoteData });
-        docDirty = true;
-      }
+      // Edited here and in Drive: this device's version wins; the Drive one is kept quietly.
+      replaced(st, { kind: "experiment", id: st.uid, name: local.name, at: now(), kept: "local", device: doc.device || "", lost: remoteData });
+      docDirty = true;
     } else if (localChanged && writer && remoteHash !== localHash) {
       docDirty = true;
     }
@@ -223,7 +234,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       || (doc && stable(indexNow) !== stable([...(doc.images || [])].sort())))) docDirty = true;
     st.tombstones = tombs;
     const finalSeries = await store.listSeries(local.id);
-    const finalData = experimentData(local, finalSeries);
+    const finalData = canonExpData((await store.getExperiment(local.id)) || local, finalSeries); // as read back (normalised)
     if (writer && docDirty) {
       const settings = store.getSettings ? await store.getSettings() : null;
       const out = {
@@ -240,7 +251,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     return pending ? "pending" : "ok";
   }
 
-  async function localExpData(local) { return experimentData(local, await store.listSeries(local.id)); }
+  async function localExpData(local) { return canonExpData(local, await store.listSeries(local.id)); }
 
   async function applyExp(local, series, remote, modified) {
     const { id, uid, updated } = local;
@@ -257,13 +268,14 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
   }
 
   async function syncImage(st, exp, uid, L, R, B, parts, tombs, writer) {
-    const conflict = (kept, lost, otherDevice) => st.conflicts.push({ kind: "image", id: uid, name: (L?.name || lost?.name || uid), at: now(), kept, device: otherDevice || "", lost });
+    const conflict = (kept, lost, otherDevice) => replaced(st, { kind: "image", id: uid, name: (L?.name || lost?.name || uid), at: now(), kept, device: otherDevice || "", lost });
+    const hashRec = (rec) => hashOf(canonImg(rec.data));
 
     if (L && !B) {
-      if (R) { // the same image on both sides without a base (e.g. sync re-enabled): adopt or last edit wins
+      if (R) { // the same image on both sides without a base (e.g. sync re-enabled): adopt, or this device's version
         const rec = await readJson(R.rec.id);
-        if (hashOf(rec.data) === hashOf(imageData(L))) { st.items[uid] = baseOf(L, parts, rec.data); return "ok"; }
-        if ((rec.modified || 0) > (L.modified || 0) || !writer) { conflict("remote", imageData(L), rec.device); await pullImage(st, exp, uid, rec, parts, L); return "ok"; }
+        if (hashRec(rec) === hashOf(canonImg(L))) { st.items[uid] = baseOf(L, parts); return "ok"; }
+        if (!writer) { await pullImage(st, exp, uid, rec, parts, L); return "ok"; }
         conflict("local", rec.data, rec.device);
         await pushImage(st, uid, L, parts);
         return "ok";
@@ -273,7 +285,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       return tombs[uid] ? "untomb" : "pushedNew";
     }
     if (L && B && !R) { // removed from Drive
-      const edited = hashOf(imageData(L)) !== B.hash; // edited here since the last sync: an edit beats a deletion
+      const edited = hashOf(canonImg(L)) !== B.hash; // edited here since the last sync: an edit beats a deletion
       if (edited && writer) { await pushImage(st, uid, L, {}); return "untomb"; }
       await store.deleteImage(uid, { sync: true });
       delete st.items[uid];
@@ -299,7 +311,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       return tombs[uid] ? "untomb" : "ok";
     }
     if (L && B && R) {
-      const localChanged = hashOf(imageData(L)) !== B.hash;
+      const localChanged = hashOf(canonImg(L)) !== B.hash;
       const remoteChanged = R.rec.version !== B.rec?.version || R.rec.id !== B.rec?.fileId;
       const blobChanged = blobSig(L.blob) !== B.blob?.sig || blobSig(L.thumb) !== (B.thumb?.sig || "");
       if (!localChanged && !remoteChanged) {
@@ -311,17 +323,17 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
         return "ok";
       }
       const rec = await readJson(R.rec.id);
-      if (!localChanged || !writer || hashOf(rec.data) === hashOf(imageData(L))) { await pullImage(st, exp, uid, rec, parts, L); return "ok"; }
-      if ((rec.modified || 0) > (L.modified || 0)) { conflict("remote", imageData(L), rec.device); await pullImage(st, exp, uid, rec, parts, L); }
-      else { conflict("local", rec.data, rec.device); await pushImage(st, uid, L, parts); }
+      if (!localChanged || !writer || hashRec(rec) === hashOf(canonImg(L))) { await pullImage(st, exp, uid, rec, parts, L); return "ok"; }
+      conflict("local", rec.data, rec.device); // edited here and in Drive: this device's version wins
+      await pushImage(st, uid, L, parts);
       return "ok";
     }
     return "ok";
   }
 
-  function baseOf(L, parts, data) {
+  function baseOf(L, parts) {
     return {
-      hash: hashOf(data ?? imageData(L)),
+      hash: hashOf(canonImg(L)),
       rec: parts.rec ? { fileId: parts.rec.id, version: parts.rec.version } : null,
       blob: parts.blob ? { fileId: parts.blob.id, sig: blobSig(L.blob) } : null,
       thumb: parts.thumb ? { fileId: parts.thumb.id, sig: blobSig(L.thumb) } : null,
@@ -344,7 +356,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const f = await put(parts.thumb?.id, "thumb", `${uid}.thumb.jpg`, L.thumb);
       thumb = { fileId: f.id, sig: blobSig(L.thumb) };
     } else if (parts.thumb) thumb = { fileId: parts.thumb.id, sig: blobSig(L.thumb) };
-    const data = imageData(L);
+    const data = canonImg(L);
     const body = new Blob([JSON.stringify({ format: `${FORMAT}-image`, uid, experiment: st.uid, modified: L.modified || now(), device, data })], { type: "application/json" });
     const recFile = await put(parts.rec?.id, "rec", `${uid}.json`, body); // last: the record marks the image complete
     st.items[uid] = { hash: hashOf(data), rec: { fileId: recFile.id, version: recFile.version }, blob, thumb };
@@ -358,8 +370,9 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     if (parts.thumb && (!thumb || B.thumb?.fileId !== parts.thumb.id)) thumb = await rest.download(parts.thumb.id);
     const img = { ...rec.data, id: uid, experimentId: exp.id, blob, thumb: thumb || null, modified: rec.modified || 0 };
     await store.putImage(img, { sync: true });
+    const back = (store.getImage && (await store.getImage(uid))) || img; // normalised as the next sync will read it
     st.items[uid] = {
-      hash: hashOf(imageData(img)),
+      hash: hashOf(canonImg(back)),
       rec: { fileId: parts.rec.id, version: parts.rec.version },
       blob: parts.blob ? { fileId: parts.blob.id, sig: blobSig(blob), version: parts.blob.version } : null,
       thumb: parts.thumb ? { fileId: parts.thumb.id, sig: blobSig(thumb) } : null,
@@ -426,7 +439,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const r = await syncOne(st);
       if (r === "deleted") return r;
       st.lastSync = now();
-      st.status = st.conflicts.length ? "conflict" : r === "access" || st.missing ? "access" : r === "pending" ? "pending" : "synced";
+      st.status = r === "access" || st.missing ? "access" : r === "pending" ? "pending" : "synced"; // replaced versions are not an error
       void nConflicts;
       await save(st);
       return r;
@@ -541,7 +554,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
         }
       }
       st.conflicts.splice(index, 1);
-      if (!st.conflicts.length) st.status = "pending";
+      st.status = "pending";
       await save(st);
     },
     async dismissConflicts(uid) {
@@ -575,6 +588,7 @@ export function memoryStore() {
       for (const [k, v] of m.series) if (v.experimentId === id) m.series.delete(k);
     },
     listImages: async (expId) => [...m.images.values()].filter((i) => i.experimentId === expId).map(clone),
+    getImage: async (id) => clone(m.images.get(id)),
     putImage: async (img, opts) => { m.images.set(img.id, stampIt({ ...img }, opts)); },
     deleteImage: async (id) => { m.images.delete(id); },
     listSeries: async (expId) => [...m.series.values()].filter((s) => s.experimentId === expId).map(clone),

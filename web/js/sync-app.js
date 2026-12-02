@@ -4,6 +4,7 @@
 import * as db from "./db.js";
 import * as drive from "./drive.js";
 import { mergeRuleSets } from "./phenotype.js";
+import { normalizeExperiment, normalizeImage } from "./metadata.js";
 import { createSyncEngine } from "./sync.js";
 
 const STATE_DB = "motilityj-sync";
@@ -40,6 +41,9 @@ const store = {
   putExperiment: db.putExperiment,
   deleteExperiment: db.deleteExperiment,
   listImages: db.listImages,
+  getImage: db.getImage,
+  normalizeImage, // canonical form for change detection: the defaults added on read are not edits
+  normalizeExperiment,
   putImage: db.putImage,
   deleteImage: db.deleteImage,
   listSeries: db.listSeries,

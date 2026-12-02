@@ -127,8 +127,9 @@ function conflictsBox(st, redraw) {
     kept: c.kept === "local" ? t("syncKeptLocal") : c.device || t("syncAnotherDevice"),
     from: c.kept === "local" ? c.device || t("syncAnotherDevice") : t("syncKeptLocal"),
   });
-  return h("div", { class: "sync-box sync-conflicts" },
-    h("h3", null, t("syncConflicts")),
+  // Not an alert: edits made here always win; this only keeps the Drive versions they replaced, just in case.
+  return h("details", { class: "sync-box sync-replaced" },
+    h("summary", { class: "small" }, t("syncConflicts", { n: st.conflicts.length })),
     h("p", { class: "muted small" }, t("syncConflictsLead")),
     h("ul", null, st.conflicts.map((c, i) => h("li", null, h("span", null, fmt(c), " ", h("span", { class: "muted small" }, new Date(c.at).toLocaleString())), " ",
       h("button", { type: "button", class: "small", onclick: async () => { await engine.restoreConflict(st.uid, i); toast(t("syncRestored"), "ok"); redraw(); } }, t("syncRestore"))))),
