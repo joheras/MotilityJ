@@ -8,6 +8,7 @@ import { strings as isoStrings } from "./isolates-strings.js";
 import { strings as figStrings } from "./figure-strings.js";
 import { strings as ngStrings } from "./namegroups-strings.js";
 import { strings as regionStrings } from "./region-strings.js";
+import { strings as chartStrings } from "./chart-strings.js";
 
 const en = {
   // shell
@@ -119,7 +120,10 @@ const en = {
   warnComplete: "{n} plate(s) are complete: their value is the plate size, a lower bound of the real motility, so differences to the control may be underestimated.",
   warnBioMissing: "{c}: some images have no biological replicate, so each counts as a separate one. If some plates are technical repeats of the same culture, fill in the biological replicate column.",
   warnPending: "{n} image(s) not analysed yet are left out: press Analyse to include them.",
-  cmpReplicatesNote: "n = biological replicates. Plates with the same biological replicate (technical replicates) are averaged first; the dots are the biological replicates, faint dots the individual plates, squares complete plates; bars are means and error bars ± SD. Stars: * p < 0.05, ** < 0.01, *** < 0.001, **** < 0.0001 (Holm-adjusted).",
+  cmpShape_bars: "bars are means, error bars {err}", cmpShape_dots: "lines are means, error bars {err}",
+  cmpShape_box: "boxes show the median and quartiles, whiskers the furthest values within 1.5 × the interquartile range",
+  cmpErrNote_sd: "± SD", cmpErrNote_sem: "± SEM", cmpErrNote_ci: "the 95% confidence interval", cmpErrNote_none: "not shown",
+  cmpReplicatesNote: "n = biological replicates. Plates with the same biological replicate (technical replicates) are averaged first; the dots are the biological replicates, faint dots the individual plates, squares complete plates; {shape}. Stars: * p < 0.05, ** < 0.01, *** < 0.001, **** < 0.0001 (Holm-adjusted).",
 
   // review page
   zoomIn: "Zoom in", zoomOut: "Zoom out", zoomFit: "Fit image",
@@ -432,6 +436,7 @@ Object.assign(en, isoStrings); // isolate profiles (js/isolates-strings.js)
 Object.assign(en, figStrings); // figure builder (js/figure-strings.js)
 Object.assign(en, ngStrings); // metadata from file names, grouping (js/namegroups-strings.js)
 Object.assign(en, regionStrings); // review page editing tools (js/region-strings.js)
+Object.assign(en, chartStrings); // editable charts (js/chart-strings.js)
 
 export function t(key, params) {
   let s = LANGS[LANG]?.[key] ?? en[key];

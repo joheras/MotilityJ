@@ -24,6 +24,23 @@ export function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+const CRC = (() => { const tb = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; tb[n] = c >>> 0; } return tb; })();
+const crc32 = (bytes) => { let c = 0xffffffff; for (const b of bytes) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** A PNG file (bytes) with its resolution (pHYs chunk) so that it opens at `dpi`. */
+export function pngWithDpi(png, dpi) {
+  const ppm = Math.round(dpi / 0.0254);
+  const chunk = new Uint8Array(21);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, 9);
+  chunk.set([0x70, 0x48, 0x59, 0x73], 4); // "pHYs"
+  dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
+  dv.setUint32(17, crc32(chunk.subarray(4, 17)));
+  const at = 33; // after the signature (8) and IHDR (25)
+  const out = new Uint8Array(png.length + 21);
+  out.set(png.subarray(0, at)); out.set(chunk, at); out.set(png.subarray(at), at + 21);
+  return out;
+}
+
 /** The results table as shown (visible columns). */
 export const resultRows = (images, exp, settings) => tableRows(images, exp, settings);
 
@@ -122,6 +139,7 @@ export async function restoreBackup(data) {
   for (const e of data.experiments) {
     const now = Date.now();
     const exp = normalizeExperiment({ id: db.newId(), name: e.name || t("untitled"), created: e.created || now, updated: now, meta: e.meta, compare: e.compare ?? null,
+      ...(e.charts && typeof e.charts === "object" ? { charts: e.charts } : {}), // chart options (chart.js normalises them on use)
       ...(Array.isArray(e.phenotypeRules) ? { phenotypeRules: e.phenotypeRules } : {}),
       ...(e.grouping ? { grouping: e.grouping } : {}), ...(typeof e.nameTemplate === "string" ? { nameTemplate: e.nameTemplate } : {}) });
     await db.putExperiment(exp);

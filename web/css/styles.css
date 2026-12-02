@@ -708,3 +708,36 @@ tbody.collapsed tr:not(.group-row) { display: none; }
 @media (max-width: 560px) {
   .mode-grid-main button { min-height: 52px; }
 }
+
+/* Editable charts (chart.js, chart-ui.js). Roles not styled above; exported files use chart.js PRINT_STYLE. */
+.chart .kin-dot { stroke: var(--surface); stroke-width: 1; }
+.chart .kin-dot.complete { fill: var(--surface); stroke-width: 2.5; }
+.chart .chart-title { fill: var(--text); font-weight: 600; }
+.cmp-chart .cmp-box { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; }
+.cmp-chart .cmp-box.control { fill: var(--surface-2); stroke: var(--muted); }
+.cmp-chart .cmp-median, .cmp-chart .cmp-mean { stroke: var(--text); stroke-width: 2; }
+.cmp-chart .cmp-dot.control { fill: var(--muted); }
+.chart .legend-box { fill: var(--surface); fill-opacity: 0.85; stroke: var(--border); }
+.chart .legend-text { fill: var(--text); }
+.chart .legend-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1; }
+.chart .legend-line { stroke: var(--muted); stroke-width: 2; }
+.chart .legend-bar { fill: var(--accent-soft); stroke: var(--accent); }
+.chart-tools { display: flex; gap: 6px; justify-content: flex-end; align-items: center; margin-top: 4px; }
+.chart-tools .menu > summary { padding: 3px 10px; font-size: 0.85rem; }
+.dialog:has(.chart-dialog) { width: min(1200px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.chart-preview-wrap { background: var(--surface-2); }
+.chart-preview svg { display: block; width: 100%; height: auto; margin: 0 auto; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
+.chart-text input:not([type]) { flex: 1; min-width: 0; }
+.chart-series { display: flex; flex-direction: column; gap: 4px; }
+.chart-series-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; border: 1px solid transparent; }
+.chart-series-row[draggable="true"] { cursor: grab; }
+.chart-series-row.dragging { opacity: 0.5; }
+.chart-series-row.drop-target { border-color: var(--accent); }
+.chart-series-row .check { flex-direction: row; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-series-row button.small { padding: 2px 7px; }
+.chart-marker { padding: 2px 4px; width: auto; }
+.drag-handle { color: var(--muted); cursor: grab; user-select: none; }
+.chart-actions { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .chart-actions button { flex: 1 1 auto; }
+}

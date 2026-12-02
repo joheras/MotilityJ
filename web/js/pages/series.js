@@ -2,6 +2,8 @@
 // plate circle (colour ramp by time) with a time slider; area and equivalent-radius charts; expansion rate,
 // lag and time to coverage; frame table with editable times; kinetics export.
 import { analyseImages } from "../analyze.js";
+import { KINETICS_SERIES, kineticsCsvRows, kineticsScene } from "../chart-kinetics.js";
+import { chartBlock } from "../chart-ui.js";
 import * as db from "../db.js";
 import { fmtNumber, h, s } from "../dom.js";
 import { figureDialog } from "../figure-ui.js";
@@ -205,56 +207,30 @@ export async function render(view, { expId, seriesId }, ctx) {
     if (kin.frames.length < 1) return h("section", { class: "card" }, h("h2", null, t("kinetics")), h("p", { class: "muted" }, t("needTwoFrames")));
     const fit = kin.fit;
     const markers = [];
-    if (kin.lagH != null) markers.push({ x: kin.lagH, label: t("statLag") });
-    if (kin.coverageH != null) markers.push({ x: kin.coverageH, label: t("statCoverage") });
+    if (kin.lagH != null) markers.push({ key: "lag", x: kin.lagH, label: t("statLag") });
+    if (kin.coverageH != null) markers.push({ key: "coverage", x: kin.coverageH, label: t("statCoverage") });
     const common = { frames: kin.frames, window: fit ? [fit.t0, fit.t1] : null, markers };
     return h("section", { class: "card" },
       h("h2", null, t("kinetics")),
       h("div", { class: "charts" },
-        chart({ ...common, title: t("areaVsTime"), y: (f) => f.area, yMax: kin.plateAreaMm2, fit: fit?.area, ceiling: kin.plateAreaMm2 }),
-        chart({ ...common, title: t("radiusVsTime"), y: (f) => f.radius, yMax: kin.plateRadiusMm, fit: fit?.radius, ceiling: kin.plateRadiusMm })));
+        kineticsChart("kineticsArea", { ...common, title: t("areaVsTime"), y: (f) => f.area, yMax: kin.plateAreaMm2, fit: fit?.area, ceiling: kin.plateAreaMm2 }, "area_mm2"),
+        kineticsChart("kineticsRadius", { ...common, title: t("radiusVsTime"), y: (f) => f.radius, yMax: kin.plateRadiusMm, fit: fit?.radius, ceiling: kin.plateRadiusMm }, "eq_radius_mm")));
   }
 
-  /** Scatter + line chart in plain SVG: frames coloured by time, hollow squares for complete frames, fit line. */
-  function chart({ title, frames, y, yMax, fit, window, markers, ceiling }) {
-    const Wc = 520, Hc = 300, m = { l: 56, r: 14, t: 14, b: 40 };
-    const xs = frames.map((f) => f.t), ys = frames.map(y);
-    let x0 = Math.min(...xs), x1 = Math.max(...xs);
-    if (!(x1 > x0)) { x0 -= 1; x1 += 1; }
-    const yHi = niceMax(Math.max(yMax * 0.05, ...ys) * 1.05);
-    const X = (v) => m.l + ((v - x0) / (x1 - x0)) * (Wc - m.l - m.r);
-    const Y = (v) => Hc - m.b - (v / yHi) * (Hc - m.t - m.b);
-    const g = [], plot = []; // plot: data marks, clipped to the plot area
-    const clipId = `clip-${Math.random().toString(36).slice(2)}`;
-    for (const v of ticks(0, yHi, 5)) {
-      g.push(s("line", { x1: m.l, x2: Wc - m.r, y1: Y(v), y2: Y(v), class: "grid" }));
-      g.push(s("text", { x: m.l - 6, y: Y(v) + 4, class: "tick", "text-anchor": "end" }, fmtTick(v)));
-    }
-    for (const v of ticks(x0, x1, 6)) g.push(s("text", { x: X(v), y: Hc - m.b + 16, class: "tick", "text-anchor": "middle" }, fmtTick(v)));
-    if (window) g.unshift(s("rect", { x: X(Math.max(x0, window[0])), y: m.t, width: Math.max(0, X(Math.min(x1, window[1])) - X(Math.max(x0, window[0]))), height: Hc - m.t - m.b, class: "fit-window" }));
-    if (ceiling <= yHi) g.push(s("line", { x1: m.l, x2: Wc - m.r, y1: Y(ceiling), y2: Y(ceiling), class: "ceiling" }));
-    for (const mk of markers) {
-      if (mk.x < x0 || mk.x > x1) continue;
-      g.push(s("line", { x1: X(mk.x), x2: X(mk.x), y1: m.t, y2: Hc - m.b, class: "marker" }, s("title", null, `${mk.label}: ${fmtNumber(mk.x, 2)} h`)));
-    }
-    plot.push(s("polyline", { points: frames.map((f) => `${X(f.t)},${Y(y(f))}`).join(" "), class: "series-line" }));
-    if (fit && window) {
-      const a = Math.max(x0, window[0]), b = Math.min(x1, window[1]);
-      plot.push(s("line", { x1: X(a), y1: Y(fit.intercept + fit.slope * a), x2: X(b), y2: Y(fit.intercept + fit.slope * b), class: "fit-line" }));
-    }
-    g.push(s("defs", null, s("clipPath", { id: clipId }, s("rect", { x: m.l, y: m.t - 8, width: Wc - m.l - m.r + 8, height: Hc - m.t - m.b + 8 }))),
-      s("g", { "clip-path": `url(#${clipId})` }, plot));
-    const span = x1 - x0;
-    frames.forEach((f) => {
-      const c = rampColor((f.t - x0) / span), cx = X(f.t), cy = Y(y(f));
-      const tip = s("title", null, `${f.image.name}: ${fmtNumber(f.t, 2)} h, ${fmtNumber(y(f), 2)}`);
-      g.push(f.klass === "complete"
-        ? s("rect", { x: cx - 5, y: cy - 5, width: 10, height: 10, fill: "var(--surface)", stroke: c, "stroke-width": 2.5 }, tip)
-        : s("circle", { cx, cy, r: 5, fill: c, stroke: "var(--surface)", "stroke-width": 1 }, tip));
+  /** A kinetics chart with its toolbar; options shared by the series of the experiment (exp.charts[key]). */
+  function kineticsChart(key, input, yName) {
+    const layers = KINETICS_SERIES.filter((k) => (k !== "lag" && k !== "coverage") || input.markers.some((m) => m.key === k));
+    const layerLabel = { points: t("chFrames"), line: t("chLine"), fit: t("chFitLine"), window: t("chFitWindow"), ceiling: t("plateSize"), lag: t("statLag"), coverage: t("statCoverage") };
+    const layerColor = { points: "#0f766e", line: "#5f6b78", fit: "#0f766e", window: "#e0f2ef", ceiling: "#22d3ee", lag: "#c0392b", coverage: "#c0392b" };
+    return chartBlock({
+      exp, key, caption: input.title, ariaLabel: input.title, defaultX: t("timeH"), dialogTitle: `${series.name} · ${input.title}`,
+      series: layers.map((k) => ({ key: k, label: layerLabel[k], color: layerColor[k], marker: k === "points" })), orderable: false,
+      editorNote: t("chKineticsNote"), fileBase: `${exp.name}-${series.name}-${key === "kineticsArea" ? "area" : "radius"}`,
+      build: (opts, { inSvgTitle }) => kineticsScene(input, opts, { inSvgTitle }),
+      csv: () => kineticsCsvRows(input, { yName }),
+      maxWidth: (scene, opts) => (opts.width ? scene.width * 1.25 : null),
+      onSaved: () => draw(),
     });
-    g.push(s("line", { x1: m.l, x2: m.l, y1: m.t, y2: Hc - m.b, class: "axis" }), s("line", { x1: m.l, x2: Wc - m.r, y1: Hc - m.b, y2: Hc - m.b, class: "axis" }));
-    g.push(s("text", { x: (m.l + Wc - m.r) / 2, y: Hc - 6, class: "axis-label", "text-anchor": "middle" }, t("timeH")));
-    return h("figure", { class: "chart" }, h("figcaption", null, title), s("svg", { viewBox: `0 0 ${Wc} ${Hc}`, role: "img", "aria-label": title }, g));
   }
 
   // ----------------------------------------------------------------- frames
@@ -325,22 +301,3 @@ export async function render(view, { expId, seriesId }, ctx) {
     thumbUrls.forEach(URL.revokeObjectURL);
   };
 }
-
-// ------------------------------------------------------------ chart helpers
-function niceMax(v) {
-  if (!(v > 0)) return 1;
-  const p = 10 ** Math.floor(Math.log10(v)), f = v / p;
-  return ([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10].find((n) => f <= n + 1e-9) || 10) * p;
-}
-
-function ticks(a, b, n) {
-  const span = b - a;
-  if (!(span > 0)) return [a];
-  const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
-  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
-  const out = [];
-  for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9 * span; v += step) out.push(Math.round(v / step) * step || 0); // || 0: no "-0"
-  return out;
-}
-
-const fmtTick = (v) => (Math.abs(v) >= 100 ? fmtNumber(v, 0) : fmtNumber(v, Math.abs(v) >= 10 || Number.isInteger(v) ? 0 : 1));

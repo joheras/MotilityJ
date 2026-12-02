@@ -2,7 +2,7 @@
 // fills in the list of app files and a version hash of their content: run it after changing any file.
 // It precaches the whole app so that it starts and analyses images offline. Each version has its own
 // cache; a new version waits until the page asks it to take over ("Reload" in the app).
-const VERSION = "9c2e6b0de41d";
+const VERSION = "1653c6fab62e";
 const FILES = [
  "css/styles.css",
  "icons/apple-touch-icon.png",
@@ -19,6 +19,13 @@ const FILES = [
  "js/analyze.js",
  "js/app.js",
  "js/bulk-edit-link.js",
+ "js/chart-compare.js",
+ "js/chart-kinetics.js",
+ "js/chart-strings.js",
+ "js/chart-ui.js",
+ "js/chart.js",
+ "js/chart.test.html",
+ "js/chart.test.js",
  "js/columns.js",
  "js/compare-ui.js",
  "js/compare.js",
