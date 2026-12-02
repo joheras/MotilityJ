@@ -213,7 +213,7 @@ const en = {
   // Drive (only shown when configured)
   driveConnect: "Connect", driveConnected: "Connected", driveUnavailable: "Google Drive is not available in this version.",
   drive_disabled: "Google Drive is disabled.", drive_disconnected: "Not connected. Connect to back up experiments and receive photos from phones.",
-  drive_connected: "Connected to your Google Drive.", drive_expired: "The Google session expired: connect again.",
+  drive_connected: "Connected to your Google Drive.", drive_expired: "The Google session expired. Your next click usually reconnects; if not, press here to connect again.",
   drive_error: "Google Drive error: try to connect again.",
   driveSave: "Save to Drive", driveSaving: "Saving to Google Drive…", driveSaved: "“{name}” saved to Google Drive.",
   driveRestore: "Restore from Drive", driveRestoreTitle: "Backups in Google Drive", driveNoBackups: "There are no backups in MotilityJ/Backups.",

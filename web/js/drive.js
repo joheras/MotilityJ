@@ -25,13 +25,19 @@
 // export function onQueueChange(cb: () => void): () => void
 // export class DriveError extends Error { kind: "auth"|"offline"|"quota"|"rateLimit"|"notFound"|"permission"|"config"|"other" }
 // export function getAccessToken(): string               // token for the Google Picker (js/picker.js)
+// export function resumeSession(): void                  // app start: renew the session on the next click if this browser connected before
+// export function rememberedAccount(): string            // e-mail remembered for silent renewal ("" if none)
 // export const rest                                      // low-level Drive v3 helpers for js/sync.js (see below)
 // export function _setTestHooks(hooks)                   // tests only: { clientId, fetch, gis, isOnline, sleep, dbName, device }
 //
 // Notes for the UI:
 // * onStatusChange(cb) calls cb immediately with the current status and returns an unsubscribe function.
-// * connect() must be called from a click (Google opens a pop-up). The token lives in memory only (~1 h);
-//   when it expires the status becomes "expired" and the UI should offer "Reconnect" (= connect()).
+// * connect() must be called from a click (Google opens a pop-up). The token lives in memory only (~1 h).
+//   Browser-only apps get no refresh tokens (they need a server with the client secret), so the session is
+//   renewed instead: the account's e-mail is remembered in localStorage and, from 10 minutes before the token
+//   expires (and at app start after resumeSession()), the user's next click or key press asks Google for a new
+//   token with prompt: "" + login_hint: no consent screen, the Google window only flashes. A failed renewal is
+//   not retried automatically; the status is then "expired" / "error" and the UI offers "Reconnect".
 // * backupExperiment(experiment): experiment must be JSON-serialisable and have a stable `uid` (or `id`) and a
 //   `name`. It resolves to { fileId, name, conflict }: conflict is true when the file had been changed in Drive
 //   by another device since this one last synced it; then a separate "(conflict, <device> <date>)" copy is
@@ -77,7 +83,7 @@ const hooks = {
 export function _setTestHooks(h) {
   Object.assign(hooks, h);
   token = null; email = ""; folders = null; lastError = null; dbPromise = null;
-  clearTimeout(expiryTimer);
+  clearTimeout(expiryTimer); clearTimeout(renewTimer); disarmRenewal(); autoRenew = true;
   setStatus(hooks.clientId ? "disconnected" : "disabled");
 }
 
@@ -86,6 +92,9 @@ let token = null; // { value, expiresAt }
 let email = "";
 let lastError = null;
 let expiryTimer = 0;
+let renewTimer = 0;
+const ACCOUNT_KEY = "motilityj.drive.account"; // localStorage: e-mail of the last connected account (silent renewal)
+const RENEW_BEFORE_MS = 10 * 60_000;
 const statusListeners = new Set();
 const queueListeners = new Set();
 
@@ -135,9 +144,9 @@ function loadGis() {
   return gisPromise;
 }
 
-export async function connect() {
+export async function connect({ renew = false } = {}) {
   if (!isConfigured()) throw new DriveError("config", "Google Drive is not configured in this installation of MotilityJ.");
-  if (isConnected()) return;
+  if (isConnected() && !(renew && token.expiresAt - Date.now() <= RENEW_BEFORE_MS)) return;
   try {
     const gis = await loadGis();
     const response = await new Promise((resolve, reject) => {
@@ -150,7 +159,8 @@ export async function connect() {
             : e.type === "popup_failed_to_open" ? "The browser blocked the Google window. Allow pop-ups for this site and try again."
               : e.message || e.type)),
       });
-      client.requestAccessToken(email ? { prompt: "", login_hint: email } : {});
+      const hint = email || rememberedAccount();
+      client.requestAccessToken(hint ? { prompt: "", login_hint: hint } : {});
     });
     if (!response.access_token || !gis.accounts.oauth2.hasGrantedAllScopes(response, SCOPE)) {
       throw new DriveError("permission", "Google Drive access was not granted. Tick the Google Drive permission to use these features.");
@@ -160,10 +170,21 @@ export async function connect() {
       const about = await getJson(`${API}/about?fields=user(emailAddress)`);
       email = about.user?.emailAddress ?? "";
     } catch { /* the e-mail is only informative */ }
-    setStatus("connected");
+    remember(email);
+    autoRenew = true;
+    if (token) {
+      setStatus("connected");
+      scheduleRenewal();
+    } else { // the token already ran out while connecting (only with very short tokens)
+      setStatus("expired", new DriveError("auth", "The Google Drive session has expired. Reconnect to Google Drive."));
+      armRenewal();
+    }
   } catch (e) {
-    token = null;
-    setStatus("error", e instanceof DriveError ? e : new DriveError("other", e?.message || String(e)));
+    // A failed early renewal keeps the token that still works; anything else ends the session.
+    if (!(renew && isConnected())) {
+      token = null;
+      setStatus(renew ? "expired" : "error", e instanceof DriveError ? e : new DriveError("other", e?.message || String(e)));
+    }
     throw e;
   }
   watchOnline();
@@ -173,8 +194,55 @@ export async function connect() {
 function setToken(value, expiresIn) {
   token = { value, expiresAt: Date.now() + (Number(expiresIn) || 3600) * 1000 };
   clearTimeout(expiryTimer);
+  clearTimeout(renewTimer);
+  disarmRenewal();
   // Flip to "expired" a minute early so that the UI offers to reconnect before requests fail.
   expiryTimer = setTimeout(expire, Math.max(0, token.expiresAt - Date.now() - 60_000));
+}
+
+/** From 10 minutes before the token expires, the next click renews it, so an active session never lapses.
+ *  Called once connect() knows the account (the renewal needs it as a hint). */
+function scheduleRenewal() {
+  clearTimeout(renewTimer);
+  if (token) renewTimer = setTimeout(armRenewal, Math.max(0, token.expiresAt - Date.now() - RENEW_BEFORE_MS));
+}
+
+// ------------------------------------------------------------------ silent renewal (no refresh tokens)
+
+const remember = (e) => { try { if (e) localStorage.setItem(ACCOUNT_KEY, e); } catch { /* storage blocked */ } };
+export function rememberedAccount() { try { return localStorage.getItem(ACCOUNT_KEY) || ""; } catch { return ""; } }
+
+let autoRenew = true;   // false after a failed renewal, until the user connects again
+let disarm = null;
+
+function disarmRenewal() { disarm?.(); disarm = null; }
+
+/** The user's next click or key press (a gesture is needed to open Google's window) renews the token. */
+function armRenewal() {
+  if (disarm || !autoRenew || !isConfigured() || !(email || rememberedAccount()) || typeof document === "undefined") return;
+  loadGis().catch(() => {}); // ready before the gesture, so the window opens within it
+  const onGesture = (e) => {
+    if (e.type === "keydown" && (e.repeat || ["Shift", "Control", "Alt", "Meta"].includes(e.key))) return;
+    disarmRenewal();
+    if (isConnected() && token.expiresAt - Date.now() > RENEW_BEFORE_MS) return;
+    connect({ renew: true }).catch((err) => {
+      autoRenew = false; // do not open Google's window on every click: "Reconnect" in the UI
+      console.warn("Google Drive: silent renewal failed", err);
+    });
+  };
+  document.addEventListener("pointerup", onGesture, true);
+  document.addEventListener("keydown", onGesture, true);
+  disarm = () => {
+    document.removeEventListener("pointerup", onGesture, true);
+    document.removeEventListener("keydown", onGesture, true);
+  };
+}
+
+/** App start: if this browser was connected before, the first click reconnects (sync and uploads resume). */
+export function resumeSession() {
+  if (!isConfigured() || isConnected() || !rememberedAccount()) return;
+  email ||= rememberedAccount();
+  armRenewal();
 }
 
 function expire() {
@@ -182,12 +250,14 @@ function expire() {
   clearTimeout(expiryTimer);
   folders = null;
   if (status === "connected") setStatus("expired", new DriveError("auth", "The Google Drive session has expired. Reconnect to Google Drive."));
+  armRenewal(); // the next click reconnects
 }
 
 export async function disconnect() {
   const t = token?.value;
   token = null; email = ""; folders = null;
-  clearTimeout(expiryTimer);
+  clearTimeout(expiryTimer); clearTimeout(renewTimer); disarmRenewal();
+  try { localStorage.removeItem(ACCOUNT_KEY); } catch { /* ignore */ }
   setStatus(isConfigured() ? "disconnected" : "disabled");
   const gis = hooks.gis || window.google;
   if (t && gis?.accounts?.oauth2) await new Promise((r) => gis.accounts.oauth2.revoke(t, r));

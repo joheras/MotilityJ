@@ -68,7 +68,7 @@ export const strings = {
     <li>Synchronisation runs when you connect, a few seconds after each change, when the connection comes back and every few minutes. Offline changes wait in this browser and are sent later; the status of each experiment shows <i>Synced</i>, <i>Pending</i>, <i>Conflict</i> or <i>Error</i> and the last synchronisation time.</li>
     <li><b>Conflicts</b>: if the same image (or the experiment's details) was changed on two devices, the <b>most recent edit wins</b>; the other version is kept and listed in the sync dialog, where you can restore it. A change always wins over a deletion made elsewhere, so nothing is lost silently.</li>
     <li>Deleting a synchronised experiment removes it from your other computers too; the files stay in Drive. <b>Stop synchronising</b> only stops this device.</li>
-    <li>The Google session lasts about an hour; reconnect with the Drive button when it expires.</li>
+    <li>Google gives browser apps sessions of about an hour. MotilityJ renews them by itself: near the end of the hour (and when you open the app again) your next click asks Google for a new one for the same account, without the consent screen (Google's window may flash). If that fails, press the Drive button to reconnect; pending changes wait meanwhile.</li>
   </ul>`,
   help_sharing_title: "Share experiments with other people",
   help_sharing_html: `<p>A synchronised experiment can be shared from its <b>☁ Sync</b> dialog: type the e-mail address of a colleague and choose <b>Can view</b> or <b>Can edit</b>. Google gives that person access to the experiment's folder and sends them an e-mail; also send them the <b>link</b> shown in the dialog.</p>

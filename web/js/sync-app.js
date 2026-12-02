@@ -113,6 +113,7 @@ function schedule(ms) {
 export function startSync() {
   if (started || !syncAvailable()) return;
   started = true;
+  drive.resumeSession(); // connected before in this browser: the first click renews the Google session
   drive.onStatusChange((s) => { if (s === "connected") schedule(0); });
   db.onChange(({ experimentId, sync }) => {
     if (sync) return;

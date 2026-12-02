@@ -533,6 +533,66 @@ await test("shared experiment (drive.file): files not granted yet -> status acce
   fd.visible = null;
 });
 
+await test("silent renewal: account remembered; the next click before expiry renews without the consent screen", async () => {
+  await drive.disconnect();
+  eq(localStorage.getItem("motilityj.drive.account"), null, "disconnect forgets the account");
+  gis.next = { expires_in: 300 }; // 5 min: inside the renewal window
+  await drive.connect();
+  eq(localStorage.getItem("motilityj.drive.account"), "lab@example.org", "account remembered");
+  await wait(20); // the renewal is armed by a timer
+  const n = gis.calls.length;
+  gis.next = { expires_in: 3600 };
+  document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  await until(() => gis.calls.length > n);
+  eq(gis.calls.at(-1).opts, { prompt: "", login_hint: "lab@example.org" }, "silent request with the account hint");
+  await until(() => fd.token === `tok${gis.calls.length}`);
+  eq(drive.getStatus(), "connected", "still connected");
+  const m = gis.calls.length;
+  document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  await wait(30);
+  eq(gis.calls.length, m, "a fresh token is not renewed again");
+});
+
+await test("silent renewal: an expired session reconnects on the next click; a failure is not retried on every click", async () => {
+  gis.next = { expires_in: 61 }; // the 1-minute margin leaves 1 s: "expired" right after connecting
+  await drive.disconnect();
+  await drive.connect();
+  await until(() => drive.getStatus() === "expired");
+  gis.next = { expires_in: 3600 };
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+  await until(() => drive.getStatus() === "connected");
+  // force an expiry again, then make Google refuse
+  gis.next = { expires_in: 61 };
+  await drive.disconnect(); await drive.connect();
+  await until(() => drive.getStatus() === "expired");
+  gis.next = { error_type: "popup_closed" };
+  const n = gis.calls.length;
+  document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  await until(() => gis.calls.length === n + 1);
+  await wait(30);
+  eq(drive.getStatus(), "expired", "still expired after a failed renewal");
+  document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  await wait(30);
+  eq(gis.calls.length, n + 1, "no new Google window on the next clicks");
+  gis.next = { expires_in: 3600 };
+  await drive.connect(); // the user presses Reconnect
+  eq(drive.getStatus(), "connected", "reconnected by hand");
+});
+
+await test("resumeSession: a browser that connected before reconnects on the first click after a reload", async () => {
+  const t = fd.token;
+  // a page reload: no token in memory, the account stays in localStorage
+  drive._setTestHooks({ clientId: "test-client.apps.googleusercontent.com", fetch: fd.fetch, gis, isOnline: () => online, sleep: () => Promise.resolve(), dbName: DB, device: "Lab PC" });
+  eq(drive.getStatus(), "disconnected", "not connected after the reload");
+  const n = gis.calls.length;
+  drive.resumeSession();
+  document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  await until(() => drive.getStatus() === "connected");
+  eq(gis.calls.length, n + 1, "one silent request");
+  eq(gis.calls.at(-1).opts.login_hint, "lab@example.org", "hint from the remembered account");
+  fd.token = fd.token || t;
+});
+
 await test("disconnect revokes the token; only googleapis.com was contacted", async () => {
   const t = fd.token;
   await drive.disconnect();

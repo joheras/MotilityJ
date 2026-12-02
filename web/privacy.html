@@ -71,8 +71,10 @@
       <li><b>Account data:</b> the app reads the e-mail address of the Google account only to show which account is
         connected. It is not stored or sent anywhere.</li>
       <li><b>Tokens:</b> the access token given by Google is kept in memory only while the page is open and expires
-        after about one hour. No passwords or refresh tokens are stored. Photos waiting to be uploaded are kept in
-        your browser until they are sent.</li>
+        after about one hour. No passwords or refresh tokens are stored. To renew the session without asking again,
+        the e-mail address of the connected account is remembered in your browser; when the hour is nearly over, your
+        next click asks Google for a new token for that account (no consent screen; Google's window may flash).
+        <b>Disconnect</b> forgets it. Photos waiting to be uploaded are kept in your browser until they are sent.</li>
       <li><b>Sharing:</b> the data is never sold, shared with third parties, or used for advertising or to train
         models. MotilityJ's use of information received from Google APIs adheres to the
         <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
@@ -135,8 +137,11 @@
       <li><b>Datos de la cuenta:</b> la aplicación lee el correo de la cuenta de Google sólo para mostrar qué cuenta
         está conectada. No se guarda ni se envía a ningún sitio.</li>
       <li><b>Tokens:</b> el token de acceso que da Google se guarda sólo en memoria mientras la página está abierta
-        y caduca en una hora aproximadamente. No se guardan contraseñas ni tokens de refresco. Las fotos pendientes
-        de subir se guardan en tu navegador hasta que se envían.</li>
+        y caduca en una hora aproximadamente. No se guardan contraseñas ni tokens de refresco. Para renovar la sesión
+        sin volver a preguntar, el correo de la cuenta conectada se recuerda en tu navegador; cuando la hora está a
+        punto de acabar, tu siguiente clic pide a Google un token nuevo para esa cuenta (sin pantalla de
+        consentimiento; la ventana de Google puede aparecer un instante). <b>Desconectar</b> lo olvida. Las fotos
+        pendientes de subir se guardan en tu navegador hasta que se envían.</li>
       <li><b>Cesión:</b> los datos nunca se venden, se ceden a terceros ni se usan para publicidad o para entrenar
         modelos. El uso por MotilityJ de la información recibida de las API de Google cumple la
         <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
