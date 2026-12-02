@@ -58,7 +58,10 @@ function clean(meta, fields) {
 
 /** Fills missing metadata (data from before metadata existed, or from old backups). Mutates and returns exp. */
 export function normalizeExperiment(exp) {
-  if (exp) exp.meta = clean(exp.meta, EXPERIMENT_FIELDS);
+  if (exp) {
+    exp.meta = clean(exp.meta, EXPERIMENT_FIELDS);
+    exp.uid ??= exp.id; // stable Drive sync id (experiments made before sync existed: their id)
+  }
   return exp;
 }
 

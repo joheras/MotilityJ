@@ -20,6 +20,7 @@
 <script type="module">
 import * as drive from "./drive.js";
 import { FakeDrive, fakeGis } from "../tools/drive-fake.js";
+import { createSyncEngine, memoryStore } from "./sync.js";
 
 const DB = "motilityj-drive-queue-test";
 const log = document.getElementById("log");
@@ -295,6 +296,241 @@ await test("offline request -> DriveError offline; removeQueuedCapture", async (
   off();
   eq([(await drive.queuedCaptures()).length, changed], [0, 1], "removed");
   online = true;
+});
+
+// ------------------------------------------------------------------ sync: two devices, one Drive
+gis.next = { expires_in: 3600 };
+await drive.connect();
+const devA = memoryStore(), devB = memoryStore();
+const A = createSyncEngine({ rest: drive.rest, store: devA, device: "Lab PC" });
+const B = createSyncEngine({ rest: drive.rest, store: devB, device: "Laptop" });
+const jpeg = (n) => new Blob([new Uint8Array([0xff, 0xd8, n, n, n, 0xff, 0xd9])], { type: "image/jpeg" });
+const thumbBlob = (n) => new Blob([new Uint8Array([0xff, 0xd8, n, 0xff, 0xd9])], { type: "image/jpeg" });
+const expA = { id: "eA", name: "Motility day 1", created: 1, updated: 1, meta: { assayType: "swim" } };
+await devA.putExperiment(expA);
+await devA.putSeries({ id: "s1", experimentId: "eA", name: "Plate 1", created: 1 });
+for (const i of [1, 2]) await devA.putImage({ id: `img${i}`, experimentId: "eA", name: `p${i}.jpg`, blob: jpeg(i), thumb: thumbBlob(i), meta: { strain: `S${i}` }, result: { klass: "incomplete", areaPx: 100 * i }, seriesId: i === 1 ? "s1" : null });
+const imgsOf = async (dev) => (await dev.listImages((await dev.listExperiments())[0].id)).sort((a, b) => a.id.localeCompare(b.id));
+const folderOf = () => [...fd.files.values()].find((f) => f.appProperties.mj === "sync-folder" && f.appProperties.uid === "eA");
+const inFolder = (k) => [...fd.files.values()].filter((f) => f.parents[0] === folderOf()?.id && (!k || f.appProperties.k === k));
+const uploadsSince = (n) => fd.requests.slice(n).filter((q) => q.url.includes("/upload/drive/v3/"));
+
+await test("sync: opt-in experiment is pushed to MotilityJ/Experiments/<name> [uid]/ (record, image, thumbnail per image)", async () => {
+  await A.enable("eA");
+  const r = await A.syncAll();
+  eq(r, { synced: 1, errors: 0 }, "report");
+  const folder = folderOf();
+  assert(folder, "experiment folder");
+  eq(fd.files.get(folder.parents[0]).name, "Experiments", "under Experiments");
+  eq(folder.name, "Motility day 1 [eA]", "folder name");
+  eq(inFolder().map((f) => f.name).sort(), ["experiment.json", "img1.jpg", "img1.json", "img1.thumb.jpg", "img2.jpg", "img2.json", "img2.thumb.jpg"], "files");
+  const doc = JSON.parse(fd.text(inFolder("exp")[0]));
+  eq([doc.format, doc.uid, doc.exp.name, doc.series.map((x) => x.id), doc.images], ["motilityj-sync", "eA", "Motility day 1", ["s1"], ["img1", "img2"]], "experiment.json");
+  assert(!fd.text(inFolder("exp")[0]).includes("data:image"), "no image bytes in experiment.json");
+  const rec = JSON.parse(fd.text(inFolder().find((f) => f.name === "img1.json")));
+  eq([rec.data.result.areaPx, rec.data.seriesId, rec.data.blob], [100, "s1", undefined], "image record");
+  eq([...inFolder().find((f) => f.name === "img1.jpg").content], [0xff, 0xd8, 1, 1, 1, 0xff, 0xd9], "image bytes as is");
+  const st = await A.state("eA");
+  eq([st.status, st.lastSync > 0], ["synced", true], "status");
+});
+
+await test("sync: a second computer adds the remote experiment with its images and series", async () => {
+  const r = await B.syncAll();
+  eq(r.errors, 0, "no errors");
+  const [e] = await devB.listExperiments();
+  eq([e.uid, e.name, e.meta.assayType], ["eA", "Motility day 1", "swim"], "experiment");
+  const imgs = await imgsOf(devB);
+  eq(imgs.map((i) => [i.id, i.result.areaPx, i.meta.strain, i.seriesId]), [["img1", 100, "S1", "s1"], ["img2", 200, "S2", null]], "images");
+  eq([...new Uint8Array(await imgs[0].blob.arrayBuffer())], [0xff, 0xd8, 1, 1, 1, 0xff, 0xd9], "blob");
+  eq((await devB.listSeries(e.id)).map((x) => x.name), ["Plate 1"], "series");
+  eq((await B.state("eA")).status, "synced", "status");
+  const before = fd.requests.length;
+  await B.syncAll();
+  eq(uploadsSince(before).length, 0, "nothing to upload when unchanged");
+});
+
+await test("sync: editing a result uploads only that image record (no image bytes); the other device pulls it", async () => {
+  const [img1] = await imgsOf(devB);
+  await devB.putImage({ ...img1, result: { ...img1.result, areaPx: 150, edited: true } });
+  await B.markPending((await devB.listExperiments())[0].id);
+  eq((await B.state("eA")).status, "pending", "pending after edit");
+  const before = fd.requests.length;
+  await B.syncAll();
+  const ups = uploadsSince(before);
+  eq(ups.length, 1, "one upload");
+  assert(ups[0].method === "PATCH" && ups[0].url.includes(inFolder().find((f) => f.name === "img1.json").id), "PATCH of img1.json");
+  await A.syncAll();
+  eq((await imgsOf(devA))[0].result.areaPx, 150, "pulled on A");
+});
+
+await test("sync: experiment fields and series edits travel too; new images are added", async () => {
+  const e = await devA.getExperiment("eA");
+  await devA.putExperiment({ ...e, name: "Motility day 1 (final)" });
+  await devA.putSeries({ id: "s2", experimentId: "eA", name: "Plate 2", created: 2 });
+  await devA.putImage({ id: "img3", experimentId: "eA", name: "p3.png", blob: new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), thumb: null, meta: {}, result: null });
+  await A.syncAll();
+  assert(inFolder().some((f) => f.name === "img3.png"), "PNG kept as PNG");
+  await B.syncAll();
+  const [eb] = await devB.listExperiments();
+  eq(eb.name, "Motility day 1 (final)", "name");
+  eq((await devB.listSeries(eb.id)).map((x) => x.id).sort(), ["s1", "s2"], "series");
+  eq((await imgsOf(devB)).map((i) => i.id), ["img1", "img2", "img3"], "images");
+});
+
+await test("sync: conflict on one image -> last edit wins, the other version is kept and can be restored", async () => {
+  const a2 = (await imgsOf(devA))[1], b2 = (await imgsOf(devB))[1];
+  await devA.putImage({ ...a2, notes: "edited on A" });
+  await wait(5);
+  await devB.putImage({ ...b2, notes: "edited on B (later)" });
+  await A.syncAll(); // A pushes first
+  await B.syncAll(); // B: both changed -> B's edit is newer -> B wins, A's version kept in B's conflicts
+  const stB = await B.state("eA");
+  eq(stB.status, "conflict", "status conflict");
+  eq([stB.conflicts.length, stB.conflicts[0].kind, stB.conflicts[0].kept, stB.conflicts[0].lost.notes, stB.conflicts[0].device], [1, "image", "local", "edited on A", "Lab PC"], "conflict entry");
+  await A.syncAll();
+  eq((await imgsOf(devA))[1].notes, "edited on B (later)", "winner reaches A");
+  eq((await A.state("eA")).status, "synced", "A has no conflict (it just pulled)");
+  await B.restoreConflict("eA", 0);
+  eq((await imgsOf(devB))[1].notes, "edited on A", "restored locally");
+  await B.syncAll();
+  await A.syncAll();
+  eq((await imgsOf(devA))[1].notes, "edited on A", "restored version synced");
+  eq((await B.state("eA")).status, "synced", "conflict cleared");
+});
+
+await test("sync: conflict where the remote edit is newer -> remote wins locally, local version kept", async () => {
+  const a1 = (await imgsOf(devA))[0], b1 = (await imgsOf(devB))[0];
+  await devB.putImage({ ...b1, notes: "B first" });
+  await wait(5);
+  await devA.putImage({ ...a1, notes: "A later" });
+  await A.syncAll();
+  await B.syncAll();
+  const st = await B.state("eA");
+  eq([st.conflicts.at(-1).kept, st.conflicts.at(-1).lost.notes], ["remote", "B first"], "B kept the remote one");
+  eq((await imgsOf(devB))[0].notes, "A later", "B now has A's edit");
+  await B.dismissConflicts("eA");
+  eq((await B.state("eA")).status, "synced", "dismissed");
+});
+
+await test("sync: deleting an image -> tombstone, removed on the other device", async () => {
+  await devA.deleteImage("img3");
+  await A.syncAll();
+  eq(inFolder().filter((f) => f.appProperties.img === "img3").length, 0, "files removed from Drive");
+  const doc = JSON.parse(fd.text(inFolder("exp")[0]));
+  assert(doc.tombstones.img3 > 0 && !doc.images.includes("img3"), "tombstone in experiment.json");
+  await B.syncAll();
+  eq((await imgsOf(devB)).map((i) => i.id), ["img1", "img2"], "deleted on B");
+});
+
+await test("sync: an edit beats a deletion made elsewhere", async () => {
+  const b2 = (await imgsOf(devB))[1];
+  await devA.deleteImage("img2");
+  await devB.putImage({ ...b2, notes: "still needed" });
+  await A.syncAll(); // deletes in Drive
+  await B.syncAll(); // B edited after: re-uploaded
+  await A.syncAll();
+  eq((await imgsOf(devA)).map((i) => [i.id, i.notes]), [["img1", "A later"], ["img2", "still needed"]], "image back on A");
+  eq((await A.state("eA")).status, "synced", "A synced");
+});
+
+await test("sync: offline -> pending, nothing lost, synced when back", async () => {
+  const b1 = (await imgsOf(devB))[0];
+  await devB.putImage({ ...b1, notes: "offline edit" });
+  await B.markPending((await devB.listExperiments())[0].id);
+  online = false;
+  await rejects(B.syncAll(), "offline", "offline run");
+  eq((await B.state("eA")).status, "pending", "pending");
+  online = true;
+  await B.syncAll();
+  await A.syncAll();
+  eq((await imgsOf(devA))[0].notes, "offline edit", "arrived");
+});
+
+await test("sync all: every local experiment is synchronised; disabled ones are skipped", async () => {
+  await devA.putExperiment({ id: "eX", name: "Second", created: 2, updated: 2, meta: {} });
+  await devA.putExperiment({ id: "eY", name: "Third", created: 3, updated: 3, meta: {} });
+  await A.setSyncAll(true);
+  await A.syncAll();
+  await A.disable("eY");
+  eq((await A.state("eX")).status, "synced", "eX synced");
+  await B.syncAll();
+  eq((await devB.listExperiments()).map((e) => e.name).sort(), ["Motility day 1 (final)", "Second", "Third"], "B got them");
+  await A.setSyncAll(false);
+});
+
+await test("sync: deleting a synced experiment marks it deleted in Drive and removes it from the other device", async () => {
+  await devA.deleteExperiment("eX");
+  await A.syncAll();
+  const folder = [...fd.files.values()].find((f) => f.appProperties.uid === "eX" && f.appProperties.mj === "sync-folder");
+  eq([folder.appProperties.deleted, folder.trashed], ["1", false], "folder flagged, files kept");
+  eq(await A.state("eX"), null, "state forgotten");
+  await B.syncAll();
+  eq((await devB.listExperiments()).map((e) => e.name).sort(), ["Motility day 1 (final)", "Third"], "removed on B");
+  const C = createSyncEngine({ rest: drive.rest, store: memoryStore(), device: "New PC" });
+  await C.syncAll();
+  assert(!(await C.states()).some((s) => s.uid === "eX"), "a new device does not add deleted experiments");
+});
+
+let shareFolder;
+await test("sharing: permissions.create on the experiment folder (reader/writer), list and remove", async () => {
+  shareFolder = folderOf().id;
+  const p = await A.share("eA", "colleague@example.org", "writer", "Plates of day 1");
+  const req = fd.requests.filter((q) => q.method === "POST" && q.url.includes(`/drive/v3/files/${shareFolder}/permissions`));
+  eq(req.length, 1, "one permissions request on the folder");
+  const stored = fd.permissions.get(shareFolder)[0];
+  eq([stored.type, stored.role, stored.emailAddress], ["user", "writer", "colleague@example.org"], "body");
+  eq([stored.query.sendNotificationEmail, stored.query.emailMessage], ["true", "Plates of day 1"], "notification e-mail");
+  await A.share("eA", "reader@example.org", "reader");
+  eq((await A.listShares("eA")).map((x) => [x.emailAddress, x.role]), [["colleague@example.org", "writer"], ["reader@example.org", "reader"]], "list");
+  await A.unshare("eA", p.id);
+  eq((await A.listShares("eA")).length, 1, "removed");
+});
+
+await test("shared experiment (reader): picked folder is added read-only; owner edits arrive, reader edits are not sent", async () => {
+  const folder = fd.files.get(shareFolder);
+  const devR = memoryStore();
+  const R = createSyncEngine({ rest: drive.rest, store: devR, device: "Colleague" });
+  folder.ownedByMe = false; folder.capabilities = { canEdit: false }; // as seen by the recipient
+  const st = await R.addShared(shareFolder);
+  eq([st.uid, st.role, st.shared], ["eA", "reader", true], "state");
+  await R.syncAll();
+  const e = (await devR.listExperiments()).find((x) => x.uid === "eA");
+  eq(e.name, "Motility day 1 (final)", "pulled");
+  const mine = (await devR.listImages(e.id))[0];
+  await devR.putImage({ ...mine, notes: "reader scribble" });
+  const before = fd.requests.length;
+  await R.syncExperiment("eA");
+  eq(fd.requests.slice(before).filter((q) => q.method !== "GET").length, 0, "reader never writes");
+  delete folder.ownedByMe; delete folder.capabilities;
+  const a1 = (await imgsOf(devA))[0];
+  await devA.putImage({ ...a1, notes: "owner update" });
+  await A.syncAll();
+  folder.ownedByMe = false; folder.capabilities = { canEdit: false };
+  await R.syncAll();
+  eq((await devR.listImages(e.id)).find((i) => i.id === "img1").notes, "owner update", "owner's edit replaces the reader's");
+  delete folder.ownedByMe; delete folder.capabilities;
+});
+
+await test("shared experiment (drive.file): files not granted yet -> status access; after picking them -> synced", async () => {
+  const granted = new Set([shareFolder]);
+  let recipient = true;
+  fd.visible = (f) => !recipient || !f.parents.includes(shareFolder) || granted.has(f.id) || f.appProperties.mj === "sync-folder";
+  const devW = memoryStore();
+  const W = createSyncEngine({ rest: drive.rest, store: devW, device: "Writer" });
+  await W.addShared(shareFolder);
+  await W.syncExperiment("eA");
+  eq((await W.state("eA")).status, "access", "needs access");
+  for (const f of inFolder()) granted.add(f.id); // the user picked the files in the Google Picker
+  await W.syncExperiment("eA");
+  eq([(await W.state("eA")).status, (await devW.listExperiments()).length], ["synced", 1], "synced after access");
+  const extra = { id: "img9", experimentId: "eA", name: "p9.jpg", blob: jpeg(9), thumb: null, meta: {}, result: null };
+  await devA.putImage(extra);
+  recipient = false;
+  await A.syncAll(); // owner adds an image the writer's app cannot see yet
+  recipient = true;
+  await W.syncExperiment("eA");
+  eq([(await W.state("eA")).status, (await W.state("eA")).missing], ["access", 1], "new file needs access");
+  fd.visible = null;
 });
 
 await test("disconnect revokes the token; only googleapis.com was contacted", async () => {

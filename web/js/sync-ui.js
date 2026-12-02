@@ -1,0 +1,242 @@
+// UI of Drive synchronisation and sharing (engine: js/sync.js, wiring: js/sync-app.js). Hidden unless Google
+// Drive is configured. Pieces: syncChip(exp) (status badge on cards and on the experiment page; opens the
+// experiment's sync dialog), syncPanelButton() (experiments page: sync all, sync now, open shared experiment),
+// readOnlyNote(exp) (experiment page) and syncDeleteNote(exp) (extra text for the delete confirmation).
+import * as drive from "./drive.js";
+import { h } from "./dom.js";
+import { t } from "./i18n.js";
+import { pickerConfigured, pickFilesIn, pickFolder } from "./picker.js";
+import { enableSync, engine, isSyncing, lastSyncError, onSyncChange, shareLink, syncAvailable, syncNow } from "./sync-app.js";
+import { confirmDialog, modal, showError, toast } from "./ui.js";
+
+const ICON = { synced: "☁✓", pending: "☁…", syncing: "⟳", conflict: "☁!", error: "☁✕", access: "☁🔒", off: "☁" };
+const emailOk = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+
+function when(ms) {
+  if (!ms) return t("syncNever");
+  const d = new Date(ms);
+  const sameDay = new Date().toDateString() === d.toDateString();
+  return t("syncLast", { when: sameDay ? d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) });
+}
+
+const statusOf = (st) => (!st || !st.enabled ? "off" : st.status === "syncing" || isSyncing() && st.status === "pending" ? st.status : st.status || "pending");
+
+/** Status badge of one experiment (☁ Synced / Pending / Conflict / Error…); click opens its sync dialog. */
+export function syncChip(exp, { onChange = null, compact = false } = {}) {
+  if (!syncAvailable()) return null;
+  const el = h("button", { type: "button", class: "small sync-chip", onclick: (e) => { e.preventDefault(); e.stopPropagation(); syncDialog(exp).then(() => onChange?.()); } });
+  const paint = async () => {
+    const st = await engine.stateOfExperiment(exp);
+    const s = statusOf(st);
+    el.dataset.status = s;
+    const ro = st?.enabled && st.role === "reader";
+    el.replaceChildren(h("span", { "aria-hidden": "true" }, ICON[s] || "☁"),
+      compact && s === "off" ? null : h("span", { class: "sync-chip-label" }, " ", t(`syncShort_${s}`)),
+      ro ? h("span", { class: "sync-ro" }, " · ", t("syncReadOnly")) : null);
+    el.title = [t(`sync_${s}`), st?.lastSync ? when(st.lastSync) : "", st?.error && s === "error" ? st.error : "", ro ? t("syncReadOnlyHint") : ""].filter(Boolean).join("\n");
+    el.setAttribute("aria-label", `${t("syncTitle")}: ${t(`sync_${s}`)}`);
+  };
+  paint();
+  const off = onSyncChange(() => { if (!el.isConnected && el.dataset.status) { off(); return; } paint(); });
+  return el;
+}
+
+/** Note shown on the experiment page of an experiment shared with this user as a reader. */
+export function readOnlyNote(exp) {
+  if (!syncAvailable()) return null;
+  const box = h("p", { class: "sync-readonly-note", hidden: true }, "🔒 ", t("syncReadOnlyHint"));
+  engine.stateOfExperiment(exp).then((st) => { box.hidden = !(st?.enabled && st.role === "reader"); });
+  return box;
+}
+
+/** Extra sentence for "Delete experiment?" when the experiment is synchronised. */
+export async function syncDeleteNote(exp) {
+  if (!syncAvailable()) return "";
+  const st = await engine.stateOfExperiment(exp);
+  return st?.enabled && st.role === "owner" && st.folderId ? t("syncDeleteNote") : "";
+}
+
+async function runSync(fn = () => syncNow()) {
+  try {
+    const r = await fn();
+    if (r?.errors) toast(t("syncDoneErrors", { n: r.errors }), "error");
+    else toast(t("syncDone"), "ok");
+  } catch (e) { showError(e); }
+}
+
+// ------------------------------------------------------------------ experiment dialog
+export function syncDialog(exp) {
+  let off = null;
+  return modal((close) => {
+    const body = h("div", { class: "sync-dialog" });
+    const done = () => { off?.(); close(null); };
+    const draw = async () => {
+      const st = await engine.stateOfExperiment(exp);
+      const s = statusOf(st);
+      const on = Boolean(st?.enabled);
+      const writer = st?.role !== "reader";
+      const toggle = h("input", { type: "checkbox", checked: on, disabled: isSyncing(),
+        onchange: async () => {
+          if (toggle.checked) await runSync(() => enableSync(exp));
+          else if (await confirmDialog(t("syncStopConfirm", { name: exp.name }), { ok: t("syncStop") })) { await engine.disable(exp.uid ?? exp.id); toast(t("syncStopped")); }
+          draw();
+        } });
+      const parts = [
+        h("h2", null, t("syncTitle")),
+        h("label", { class: "check" }, toggle, h("span", null, t("syncThis"))),
+        h("p", { class: "muted small" }, t("syncThisHint")),
+      ];
+      if (on) {
+        parts.push(h("p", { class: ["sync-status", `sync-${s}`] }, h("b", null, ICON[s], " ", t(`sync_${s}`)), h("br"), h("span", { class: "muted small" }, when(st.lastSync)),
+          st.error && s === "error" ? h("span", { class: "error small" }, h("br"), t("syncErrorLabel", { msg: st.error })) : null));
+        if (st.shared) parts.push(h("p", { class: "small" }, writer ? t("syncWriter") : [h("span", { class: "tag" }, t("syncReadOnly")), " ", t("syncReadOnlyHint")]));
+        if (s === "access") parts.push(accessBox(st, draw));
+        if (st.conflicts?.length) parts.push(conflictsBox(st, draw));
+        if (st.folderId && st.role === "owner") parts.push(await shareBox(exp, st));
+        else if (st.folderId && st.shared) parts.push(h("p", { class: "muted small" }, t("shareNeedsOwner")));
+      }
+      parts.push(h("div", { class: "actions dialog-actions" },
+        on ? h("button", { type: "button", disabled: isSyncing(), onclick: () => runSync() }, "⟳ ", t("syncNow")) : null,
+        h("button", { type: "button", class: "primary", onclick: done }, t("ok"))));
+      body.replaceChildren(...parts);
+    };
+    off = onSyncChange(() => { if (body.isConnected) draw(); });
+    draw();
+    return body;
+  }).finally(() => off?.());
+}
+
+function accessBox(st, redraw) {
+  return h("div", { class: "sync-box" },
+    st.missing > 0 && st.expId ? h("p", { class: "small" }, t("syncMissing", { n: st.missing })) : null,
+    h("p", { class: "small" }, t("syncAccessLead")),
+    pickerConfigured()
+      ? h("button", { type: "button", onclick: async () => {
+        try {
+          if (await pickFilesIn(st.folderId, { title: t("syncGrantAccess") })) await runSync(() => engine.syncExperiment(st.uid));
+          redraw();
+        } catch (e) { showError(e); }
+      } }, t("syncGrantAccess"))
+      : h("p", { class: "muted small" }, t("shareNoPicker")));
+}
+
+function conflictsBox(st, redraw) {
+  const fmt = (c) => t("syncConflictItem", {
+    name: c.name,
+    kept: c.kept === "local" ? t("syncKeptLocal") : c.device || t("syncAnotherDevice"),
+    from: c.kept === "local" ? c.device || t("syncAnotherDevice") : t("syncKeptLocal"),
+  });
+  return h("div", { class: "sync-box sync-conflicts" },
+    h("h3", null, t("syncConflicts")),
+    h("p", { class: "muted small" }, t("syncConflictsLead")),
+    h("ul", null, st.conflicts.map((c, i) => h("li", null, h("span", null, fmt(c), " ", h("span", { class: "muted small" }, new Date(c.at).toLocaleString())), " ",
+      h("button", { type: "button", class: "small", onclick: async () => { await engine.restoreConflict(st.uid, i); toast(t("syncRestored"), "ok"); redraw(); } }, t("syncRestore"))))),
+    h("button", { type: "button", class: "small", onclick: async () => { await engine.dismissConflicts(st.uid); redraw(); } }, t("syncDismiss")));
+}
+
+async function shareBox(exp, st) {
+  const link = shareLink(st.folderId);
+  const email = h("input", { type: "email", placeholder: "name@example.org", autocomplete: "email" });
+  const role = h("select", null, h("option", { value: "reader" }, t("shareReader")), h("option", { value: "writer" }, t("shareWriter")));
+  const message = h("input", { placeholder: t("shareMessage") });
+  const people = h("ul", { class: "share-people" });
+  const box = h("div", { class: "sync-box" },
+    h("h3", null, t("shareTitle")),
+    h("p", { class: "muted small" }, t("shareLead")),
+    h("form", { class: "share-form", onsubmit: async (e) => {
+      e.preventDefault();
+      const addr = email.value.trim();
+      if (!emailOk(addr)) { toast(t("shareInvalidEmail"), "error"); return; }
+      try {
+        await engine.share(st.uid, addr, role.value, message.value.trim() || t("shareDefaultMessage", { link }));
+        toast(t("shareDone", { email: addr }), "ok");
+        email.value = ""; message.value = "";
+        listPeople();
+      } catch (err) { showError(err); }
+    } },
+    h("label", null, t("shareEmail"), email), h("label", null, t("shareRole"), role), message,
+    h("button", { type: "submit", class: "primary" }, t("shareButton"))),
+    h("h3", null, t("sharePeople")), people,
+    h("label", null, t("shareLink"), h("div", { class: "share-link" }, h("input", { value: link, readonly: true, onfocus: (e) => e.target.select() }),
+      h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(link); toast(t("shareCopied"), "ok"); } catch (e) { showError(e); } } }, t("shareCopy")))),
+    pickerConfigured() ? null : h("p", { class: "muted small" }, t("shareNoPicker")));
+  async function listPeople() {
+    try {
+      const list = (await engine.listShares(st.uid)).filter((p) => p.type !== "anyone");
+      people.replaceChildren(...(list.length > 1 || list.some((p) => p.role !== "owner") ? list.map((p) => h("li", null,
+        h("span", { class: "grow" }, p.emailAddress || p.displayName || p.type, " · ", p.role === "owner" ? t("shareOwner") : p.role === "writer" ? t("shareWriter") : t("shareReader")),
+        p.role === "owner" ? null : h("button", { type: "button", class: "small ghost danger", onclick: async () => {
+          if (!(await confirmDialog(t("shareRemoveConfirm", { email: p.emailAddress || p.displayName }), { ok: t("shareRemove"), danger: true }))) return;
+          try { await engine.unshare(st.uid, p.id); listPeople(); } catch (e) { showError(e); }
+        } }, t("shareRemove")))) : [h("li", { class: "muted small" }, t("shareNone"))]));
+    } catch (e) { people.replaceChildren(h("li", { class: "error small" }, e.message || String(e))); }
+  }
+  if (drive.isConnected()) listPeople(); else people.replaceChildren(h("li", { class: "muted small" }, t("syncNotConnected")));
+  return box;
+}
+
+// ------------------------------------------------------------------ experiments page: global panel
+export function syncPanelButton(onChange = null) {
+  if (!syncAvailable()) return null;
+  return h("button", { type: "button", title: t("syncButtonHint"), onclick: () => syncPanel().then(() => onChange?.()) }, "☁ ", t("syncButton"));
+}
+
+export function syncPanel() {
+  let off = null;
+  return modal((close) => {
+    const body = h("div", { class: "sync-dialog" });
+    const draw = async () => {
+      const g = await engine.getGlobal();
+      const states = (await engine.states()).filter((s) => s.enabled);
+      const all = h("input", { type: "checkbox", checked: g.syncAll, onchange: async () => { await engine.setSyncAll(all.checked); if (all.checked) runSync(); } });
+      const err = lastSyncError();
+      const names = new Map((await import("./db.js").then((db) => db.listExperiments())).map((e) => [e.id, e.name]));
+      body.replaceChildren(
+        h("h2", null, t("syncTitle")),
+        drive.isConnected() ? null : h("p", { class: "warn small" }, t("syncNotConnected")),
+        h("label", { class: "check" }, all, h("span", null, t("syncAllLabel"))),
+        h("p", { class: "muted small" }, t("syncAllHint")),
+        h("p", { class: "small" }, isSyncing() ? t("syncNowRunning") : when(g.lastSync), err ? h("span", { class: "error" }, h("br"), err.message || String(err)) : null),
+        h("h3", null, t("syncExperiments")),
+        states.length ? h("ul", { class: "sync-list" }, states.map((st) => h("li", null,
+          h("span", { class: "grow" }, names.get(st.expId) || st.uid),
+          st.role === "reader" ? h("span", { class: "tag" }, t("syncReadOnly")) : null,
+          h("span", { class: ["sync-state", `sync-${statusOf(st)}`] }, ICON[statusOf(st)], " ", t(`syncShort_${statusOf(st)}`))))) : h("p", { class: "muted small" }, t("syncNoneYet")),
+        h("div", { class: "actions dialog-actions" },
+          pickerConfigured() ? h("button", { type: "button", title: t("syncOpenSharedHint"), onclick: () => { off?.(); close(null); openShared(); } }, t("syncOpenShared")) : null,
+          h("button", { type: "button", disabled: isSyncing(), onclick: () => runSync() }, "⟳ ", t("syncNow")),
+          h("button", { type: "button", class: "primary", onclick: () => { off?.(); close(null); } }, t("ok"))));
+    };
+    off = onSyncChange(() => { if (body.isConnected) draw(); });
+    draw();
+    return body;
+  }).finally(() => off?.());
+}
+
+/** Picks a shared experiment folder (optionally the one of a share link), adds it and synchronises it.
+ *  Resolves to the local experiment id, or null. */
+export async function openShared(folderId = null) {
+  try {
+    if (!drive.isConnected()) await drive.connect();
+    const picked = await pickFolder({ folderId, title: t("openTitle") });
+    if (!picked?.length) return null;
+    let st = await engine.addShared(picked[0].id);
+    await engine.syncExperiment(st.uid);
+    st = await engine.state(st.uid) ?? (await engine.states()).find((s) => s.folderId === picked[0].id);
+    if (st?.status === "access") {
+      if (await pickFilesIn(st.folderId, { title: t("syncGrantAccess") })) {
+        if (st.uid.startsWith("folder:")) { await engine.forget(st.uid); st = await engine.addShared(st.folderId); }
+        await engine.syncExperiment(st.uid);
+        st = await engine.state(st.uid);
+      }
+    }
+    if (!st?.expId) { if (st?.status !== "access") toast(t("openNotExperiment"), "error"); return null; }
+    const db = await import("./db.js");
+    const exp = await db.getExperiment(st.expId);
+    toast(t("openAdded", { name: exp?.name || "" }), "ok");
+    return st.expId;
+  } catch (e) {
+    showError(e);
+    return null;
+  }
+}

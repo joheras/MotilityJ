@@ -8,6 +8,8 @@ export class FakeDrive {
   failures = []; // [{ status, body, network, when?: (method, url) => bool }]
   seq = 0;
   token = null;
+  permissions = new Map(); // fileId -> [{ id, type, role, emailAddress }]
+  visible = null; // optional (file) => bool: simulates drive.file (files the app may not see are 404 / not listed)
 
   add(f) {
     const t = new Date(Date.UTC(2026, 0, 1, 0, 0, ++this.seq)).toISOString();
@@ -18,7 +20,7 @@ export class FakeDrive {
   }
   pub(f) {
     const { content, trashed, ...rest } = f;
-    return { ...rest, size: String(content.length), thumbnailLink: f.mimeType.startsWith("image/") ? `https://lh3.example/${f.id}` : undefined };
+    return { ownedByMe: true, capabilities: { canEdit: true }, ...rest, size: String(content.length), thumbnailLink: f.mimeType.startsWith("image/") ? `https://lh3.example/${f.id}` : undefined };
   }
   matches(f, q) {
     const unq = (s) => s.slice(1, -1).replace(/\\'/g, "'").replace(/\\\\/g, "\\");
@@ -30,6 +32,7 @@ export class FakeDrive {
     for (const m of q.matchAll(new RegExp(`appProperties has \\{ key=${lit} and value=${lit} \\}`, "g")))
       if (f.appProperties?.[unq(m[1])] !== unq(m[2])) return false;
     if (/trashed = false/.test(q) && f.trashed) return false;
+    if (this.visible && !this.visible(f)) return false;
     return true;
   }
   parentOk(parents) {
@@ -69,15 +72,44 @@ export class FakeDrive {
       if (!this.parentOk(meta.parents)) return notFound();
       return json(this.pub(this.add(meta)));
     }
+    const perm = /^\/drive\/v3\/files\/([^/]+)\/permissions(?:\/([^/]+))?$/.exec(path);
+    if (perm) {
+      const id = decodeURIComponent(perm[1]);
+      const f = this.files.get(id);
+      if (!f || f.trashed || (this.visible && !this.visible(f))) return notFound();
+      const list = this.permissions.get(id) ?? [];
+      this.permissions.set(id, list);
+      if (method === "GET") return json({ permissions: list });
+      if (method === "POST") {
+        const p = { id: `p${++this.seq}`, ...JSON.parse(init.body) };
+        p.query = Object.fromEntries(url.searchParams);
+        list.push(p);
+        return json(p);
+      }
+      if (method === "DELETE") {
+        const i = list.findIndex((p) => p.id === decodeURIComponent(perm[2]));
+        if (i < 0) return notFound();
+        list.splice(i, 1);
+        return new Response(null, { status: 204 });
+      }
+    }
     const one = /^\/drive\/v3\/files\/([^/]+)$/.exec(path);
     if (one) {
       const f = this.files.get(decodeURIComponent(one[1]));
-      if (!f || f.trashed) return notFound();
+      if (!f || f.trashed || (this.visible && !this.visible(f))) return notFound();
+      if (method === "DELETE") { this.files.delete(f.id); return new Response(null, { status: 204 }); }
       if (method === "GET" && url.searchParams.get("alt") === "media") return new Response(f.content, { headers: { "Content-Type": f.mimeType } });
       if (method === "GET") return json(this.pub(f));
       if (method === "PATCH") {
         const add = url.searchParams.get("addParents"), remove = url.searchParams.get("removeParents");
-        f.parents = f.parents.filter((p) => p !== remove).concat(add ? [add] : []);
+        if (add || remove) f.parents = f.parents.filter((p) => p !== remove).concat(add ? [add] : []);
+        const meta = init.body && init.body !== "{}" ? JSON.parse(init.body) : null;
+        if (meta) {
+          const { appProperties, ...rest } = meta;
+          Object.assign(f, rest);
+          if (appProperties) f.appProperties = { ...f.appProperties, ...appProperties };
+          f.version = String(Number(f.version) + 1);
+        }
         return json(this.pub(f));
       }
     }

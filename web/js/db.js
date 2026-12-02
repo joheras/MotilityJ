@@ -11,6 +11,9 @@
 //   quality = photo quality report at import (quality-ui.js storedQuality; plate in stored pixels), null if unchecked
 //   source = { drive, device, sentAt } for photos imported from the Drive inbox (pages/inbox.js)
 // series = { id, experimentId, name, created, params } : one physical plate photographed over time
+// experiment.uid = stable id shared by every copy synchronised through Google Drive (= id unless pulled by js/sync.js)
+// modified = time of the last local edit of an experiment, image or series (set by put*; js/sync.js uses it for
+//   "last edit wins"); onChange(cb) reports every write so that js/sync.js can mark experiments as pending.
 
 import { DEFAULT_PLATE_DIAMETER_MM } from "./config.js";
 import { normalizeExperiment, normalizeImage } from "./metadata.js";
@@ -71,6 +74,16 @@ async function run(stores, mode, fn) {
   return result;
 }
 
+// ------------------------------------------------------------- change events (js/sync.js)
+const changeListeners = new Set();
+/** cb({ store, id, experimentId, deleted, sync }) after every write (sync: written by js/sync.js); returns an unsubscribe function. */
+export function onChange(cb) { changeListeners.add(cb); return () => changeListeners.delete(cb); }
+function changed(store, id, experimentId, deleted = false, sync = false) {
+  for (const cb of changeListeners) { try { cb({ store, id, experimentId, deleted, sync }); } catch (e) { console.error(e); } }
+}
+/** opts.sync: write from js/sync.js (keeps the record's own `modified`). */
+const stamp = (rec, opts) => { if (!opts?.sync) rec.modified = Date.now(); return rec; };
+
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 // ------------------------------------------------------------- experiments
@@ -80,28 +93,34 @@ export async function listExperiments() {
   return all.sort((a, b) => b.updated - a.updated);
 }
 export const getExperiment = async (id) => normalizeExperiment(await run("experiments", "readonly", (tx) => done(tx.objectStore("experiments").get(id))));
-export const putExperiment = (exp) => run("experiments", "readwrite", (tx) => done(tx.objectStore("experiments").put(exp)));
+export async function putExperiment(exp, opts) {
+  stamp(exp, opts).uid ??= exp.id;
+  await run("experiments", "readwrite", (tx) => done(tx.objectStore("experiments").put(exp)));
+  changed("experiments", exp.id, exp.id, false, Boolean(opts?.sync));
+}
 
 export async function createExperiment(name) {
   const now = Date.now();
-  const exp = normalizeExperiment({ id: newId(), name, created: now, updated: now, meta: {} });
+  const id = newId();
+  const exp = normalizeExperiment({ id, uid: id, name, created: now, updated: now, meta: {} });
   await putExperiment(exp);
   return exp;
 }
 
 export async function touchExperiment(id) {
   const exp = await getExperiment(id);
-  if (exp) { exp.updated = Date.now(); await putExperiment(exp); }
+  if (exp) { exp.updated = Date.now(); await run("experiments", "readwrite", (tx) => done(tx.objectStore("experiments").put(exp))); }
 }
 
-export function deleteExperiment(id) {
-  return run(["experiments", "images", "series"], "readwrite", async (tx) => {
+export async function deleteExperiment(id, opts) {
+  await run(["experiments", "images", "series"], "readwrite", async (tx) => {
     tx.objectStore("experiments").delete(id);
     const keys = await done(tx.objectStore("images").index("experimentId").getAllKeys(id));
     for (const k of keys) tx.objectStore("images").delete(k);
     const series = await done(tx.objectStore("series").index("experimentId").getAllKeys(id));
     for (const k of series) tx.objectStore("series").delete(k);
   });
+  changed("experiments", id, id, true, Boolean(opts?.sync));
 }
 
 // ------------------------------------------------------------------ images
@@ -111,8 +130,18 @@ export async function listImages(experimentId) {
   return all.sort((a, b) => a.added - b.added || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 export const getImage = async (id) => normalizeImage(await run("images", "readonly", (tx) => done(tx.objectStore("images").get(id))));
-export const putImage = (img) => run("images", "readwrite", (tx) => done(tx.objectStore("images").put(img)));
-export const deleteImage = (id) => run("images", "readwrite", (tx) => done(tx.objectStore("images").delete(id)));
+export async function putImage(img, opts) {
+  await run("images", "readwrite", (tx) => done(tx.objectStore("images").put(stamp(img, opts))));
+  changed("images", img.id, img.experimentId, false, Boolean(opts?.sync));
+}
+export async function deleteImage(id, opts) {
+  const experimentId = await run("images", "readwrite", async (tx) => {
+    const img = await done(tx.objectStore("images").get(id));
+    tx.objectStore("images").delete(id);
+    return img?.experimentId;
+  });
+  changed("images", id, experimentId, true, Boolean(opts?.sync));
+}
 
 // ------------------------------------------------------------------ series
 export async function listSeries(experimentId) {
@@ -120,17 +149,23 @@ export async function listSeries(experimentId) {
   return all.sort((a, b) => a.created - b.created || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 export const getSeries = (id) => run("series", "readonly", (tx) => done(tx.objectStore("series").get(id)));
-export const putSeries = (series) => run("series", "readwrite", (tx) => done(tx.objectStore("series").put(series)));
+export async function putSeries(series, opts) {
+  await run("series", "readwrite", (tx) => done(tx.objectStore("series").put(stamp(series, opts))));
+  changed("series", series.id, series.experimentId, false, Boolean(opts?.sync));
+}
 
 /** Deletes a series; its images stay in the experiment (they keep their time, timeH). */
-export function deleteSeries(id) {
-  return run(["series", "images"], "readwrite", async (tx) => {
+export async function deleteSeries(id, opts) {
+  const experimentId = await run(["series", "images"], "readwrite", async (tx) => {
     const series = await done(tx.objectStore("series").get(id));
     tx.objectStore("series").delete(id);
-    if (!series) return;
+    if (!series) return undefined;
     const images = await done(tx.objectStore("images").index("experimentId").getAll(series.experimentId));
-    for (const img of images) if (img.seriesId === id) { img.seriesId = null; tx.objectStore("images").put(img); }
+    const now = Date.now();
+    for (const img of images) if (img.seriesId === id) { img.seriesId = null; img.modified = now; tx.objectStore("images").put(img); }
+    return series.experimentId;
   });
+  if (experimentId) changed("series", id, experimentId, true, Boolean(opts?.sync));
 }
 
 // ---------------------------------------------------------------- settings
