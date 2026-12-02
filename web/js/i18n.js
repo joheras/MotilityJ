@@ -6,6 +6,7 @@ import { strings as dmStrings } from "./deepmotility/strings.js";
 import { strings as phStrings } from "./phenotype-strings.js";
 import { strings as isoStrings } from "./isolates-strings.js";
 import { strings as figStrings } from "./figure-strings.js";
+import { strings as regionStrings } from "./region-strings.js";
 
 const en = {
   // shell
@@ -282,15 +283,30 @@ const en = {
   </ol>
   <p>Photograph the plates from above, centred, on a dark uniform background, without reflections; the whole rim of the dish must be visible.</p>`,
   help_review_title: "Reviewing and correcting",
-  help_review_html: `<p>The review page shows the image with the <b>plate circle</b> (cyan) and the <b>growth outline</b> (magenta). Zoom with the mouse wheel, the <b>+</b>/<b>−</b> buttons or by pinching with two fingers; drag to move around.</p>
+  help_review_html: `<p>The review page shows the image with the <b>plate circle</b> (cyan) and the <b>growth outline</b> (magenta). Zoom with the mouse wheel, the <b>+</b>/<b>−</b> buttons or by pinching with two fingers; drag with two fingers, or with the right mouse button, to move around in any tool.</p>
   <ul>
     <li><b>Class</b>: switch between complete and incomplete. A complete plate counts the whole plate area.</li>
+  </ul>
+  <h3>Correcting the outline</h3>
+  <p>The four tools at the top correct an outline in a few strokes, without moving points one by one. The area and the measurements are updated after every stroke, and each stroke is one step of <b>Undo</b>.</p>
+  <ul>
+    <li><b>Brush</b> (<kbd>B</kbd>): paint over growth that the outline misses; the painted area joins the outline. Hold <kbd>Alt</kbd> or <kbd>Shift</kbd> to erase instead.</li>
+    <li><b>Erase</b> (<kbd>E</kbd>): paint over what is not growth to remove it. If the outline is cut in two, the largest part is kept; holes are always filled.</li>
+    <li><b>Push</b> (<kbd>P</kbd>): drag the edge like soft clay, starting inside it to push it out or outside to push it in; only the part under the circle moves.</li>
+    <li><b>Wand</b> (<kbd>W</kbd>): click inside a region of uniform colour to add it to the outline (<kbd>Alt</kbd>/<kbd>Shift</kbd>+click removes it). It stays inside the plate; if it takes too much or too little, move the <b>Tolerance</b> slider and the last click is redone.</li>
+    <li>The circle shows the brush. Its size is set in screen pixels with the slider or <kbd>[</kbd> and <kbd>]</kbd>, so zooming in gives a finer brush for small details.</li>
+    <li><b>Whole outline</b>: <b>Smooth</b> rounds off jagged edges (keeping the area), <b>Grow</b> and <b>Shrink</b> move the whole outline out or in, and <b>Fill gaps</b> closes notches narrower than twice the amount, each by the number of pixels next to them.</li>
+  </ul>
+  <h3>Other tools</h3>
+  <ul>
+    <li><b>Move</b> (<kbd>V</kbd>): drag to move around; double-click to zoom.</li>
     <li><b>Vertices</b>: drag the points of the outline; drag the line between two points to add one; double-click a point to delete it.</li>
     <li><b>Redraw</b>: draw the outline again by hand in one stroke.</li>
     <li><b>AI outline</b>: drag a box around the growth or tap on it and Segment Anything outlines it (see <a href="#/help/sam">AI outline</a>).</li>
     <li><b>Plate</b>: move the circle or drag its edge to fit the inner rim of the dish; the scale follows it.</li>
-    <li><b>Undo</b> (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) reverts the last change; <b>Re-analyse</b> runs the automatic analysis again. <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> go to the previous/next image.</li>
-  </ul>`,
+    <li><b>Undo</b> (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) and <b>Redo</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) step through your changes; <b>Re-analyse</b> runs the automatic analysis again. <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> go to the previous/next image, which opens with the same tool.</li>
+  </ul>
+  <p class="muted">Brush, Erase and Wand work on a pixel mask of the outline: one cell per image pixel, or slightly coarser for very large outlines when zoomed out (never coarser than what the screen shows). Only the part of the outline that a stroke changes is redrawn; the rest keeps its points.</p>`,
   help_sam_title: "AI outline (Segment Anything)",
   help_sam_html: `<p>The automatic analysis outlines every image. When its outline is wrong, for example on very small colonies, the <b>✦ AI outline</b> tool of the review page lets you point at the growth and the <b>Segment Anything</b> model (SlimSAM, a small version of Meta's SAM) draws its outline for you.</p>
   <ul>
@@ -404,6 +420,7 @@ Object.assign(en, dmStrings); // Deep-Motility tool (js/deepmotility/strings.js)
 Object.assign(en, phStrings); // phenotype rules (js/phenotype-strings.js)
 Object.assign(en, isoStrings); // isolate profiles (js/isolates-strings.js)
 Object.assign(en, figStrings); // figure builder (js/figure-strings.js)
+Object.assign(en, regionStrings); // review page editing tools (js/region-strings.js)
 
 export function t(key, params) {
   let s = LANGS[LANG]?.[key] ?? en[key];
