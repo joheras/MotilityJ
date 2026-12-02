@@ -625,3 +625,30 @@ label.inline-label { display: inline-flex; flex-direction: row; align-items: cen
   .topbar { flex-wrap: wrap; gap: 6px 10px; }
   .topbar-user { flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; font-size: 0.85rem; }
 }
+
+/* ------------------------------------------------ region tools (region-tools.js, edit-icons.js) */
+.mode-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mode-grid button { display: inline-flex; align-items: center; gap: 6px; }
+.mode-grid-main { grid-template-columns: repeat(4, 1fr); margin-bottom: 6px; }
+.mode-grid-main button { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: 0.82rem; }
+.mode-grid-main button .mode-icon { width: 20px; height: 20px; }
+.editor[data-mode="brush"] svg, .editor[data-mode="erase"] svg, .editor[data-mode="push"] svg { cursor: none; }
+.editor[data-mode="wand"] svg { cursor: crosshair; }
+.editor .brush-stroke { stroke-opacity: 0.35; }
+.editor .brush-stroke.add { stroke: var(--growth); }
+.editor .brush-stroke.erase { stroke: #ffffff; }
+.editor .brush-cursor { fill: none; stroke: #ffffff; stroke-width: 1.5; filter: drop-shadow(0 0 1px #000); }
+.editor .brush-cursor.erase { stroke-dasharray: 4 3; }
+.editor .brush-cursor.push { stroke: #ffeb3b; }
+.region-panel { display: flex; flex-direction: column; gap: 8px; }
+.region-row { display: flex; flex-direction: column; gap: 2px; font-size: 0.85rem; color: var(--muted); }
+.region-row[hidden] { display: none; }
+.region-ops { display: flex; flex-direction: column; gap: 6px; }
+.region-ops-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); }
+.region-amount-label { flex-direction: row; align-items: center; gap: 4px; }
+.region-amount { width: 64px; padding: 3px 6px; }
+.region-op-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.region-op-btns button { justify-content: center; }
+@media (max-width: 560px) {
+  .mode-grid-main button { min-height: 52px; }
+}

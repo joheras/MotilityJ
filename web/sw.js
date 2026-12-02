@@ -2,7 +2,7 @@
 // fills in the list of app files and a version hash of their content: run it after changing any file.
 // It precaches the whole app so that it starts and analyses images offline. Each version has its own
 // cache; a new version waits until the page asks it to take over ("Reload" in the app).
-const VERSION = "937019a3c3d0";
+const VERSION = "95fee17c1654";
 const FILES = [
  "css/styles.css",
  "icons/apple-touch-icon.png",
@@ -36,6 +36,7 @@ const FILES = [
  "js/drive-ui.js",
  "js/drive.js",
  "js/drive.mock-test.html",
+ "js/edit-icons.js",
  "js/exif.js",
  "js/export.js",
  "js/figure-strings.js",
@@ -50,6 +51,9 @@ const FILES = [
  "js/isolates.js",
  "js/isolates.test.html",
  "js/isolates.test.js",
+ "js/mask-edit.js",
+ "js/mask-edit.test.html",
+ "js/mask-edit.test.js",
  "js/measure.js",
  "js/measure.test.html",
  "js/measure.test.js",
@@ -73,6 +77,8 @@ const FILES = [
  "js/pwa.js",
  "js/quality-ui.js",
  "js/quality.js",
+ "js/region-strings.js",
+ "js/region-tools.js",
  "js/sam/eval.html",
  "js/sam/files.js",
  "js/sam/index.js",
