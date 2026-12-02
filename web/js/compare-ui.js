@@ -1,16 +1,19 @@
 // "Comparison vs control" card of the experiment page: settings (measure, pairing, group fields, reference
 // control), warnings, one table and one dot plot per family (conditions compared with one control).
 import * as db from "./db.js";
-import { fmtNumber, h, s } from "./dom.js";
+import { fmtNumber, h } from "./dom.js";
 import { COMPARE_MEASURES, GROUP_FIELDS, PAIRINGS, REFERENCES, buildComparison, compareSettings } from "./compare.js";
+import { compareCsvRows, compareScene, familyRows, rowKey, rowLabel, unitOf } from "./chart-compare.js";
+import { chartBlock } from "./chart-ui.js";
 import { comparisonTable, csvBlob, download, safeFileName } from "./export.js";
 import { t } from "./i18n.js";
 import { effectiveMeta, fieldDef } from "./metadata.js";
 import { fieldLabel, formatMeta } from "./metadata-ui.js";
 import { showError } from "./ui.js";
 
-const unitOf = (measure) => (measure === "areaMm2" ? "mm²" : "mm");
 const fmtP = (p) => (p == null || !Number.isFinite(p) ? "—" : p < 1e-4 ? "< 0.0001" : fmtNumber(p, p < 0.001 ? 4 : 3));
+
+export { rowLabel };
 
 /** "Strain: PAO1 · Incubation time: 24 h" (unset fields left out), or "" when no group field is set. */
 function groupLabel(groupBy, vals) {
@@ -22,7 +25,6 @@ function groupLabel(groupBy, vals) {
   }).filter(Boolean).join(" · ");
 }
 
-export const rowLabel = (r) => r.condition ?? (r.role === "sample" ? t("noCondition") : t(`role_${r.role}`));
 
 /** Effective plate diameter of the experiment (most frequent among the images). */
 function plateDiameter(images, exp, settings) {
@@ -34,55 +36,18 @@ function plateDiameter(images, exp, settings) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? settings.plateDiameterMm;
 }
 
-function niceTicks(max, n = 5) {
-  const raw = max / n, mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw);
-  return Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step);
-}
-
-/** Bar (mean) + error bar (SD) + one dot per biological replicate; complete plates as hollow squares at the plate size. */
-function plot(family, cs, plateSize, title) {
-  const rows = [family.control, ...family.rows].filter((r) => r && r.nPlates);
-  if (!rows.length) return null;
-  const m = { l: 56, r: 16, t: 24, b: 48 };
-  const bw = 84, W = m.l + m.r + bw * rows.length, H = 280;
-  const top = Math.max(plateSize, ...rows.flatMap((r) => [...r.values, ...r.plates.map((p) => p.value), (r.mean ?? 0) + (r.sd ?? 0)])) * 1.12;
-  const Y = (v) => H - m.b - (v / top) * (H - m.t - m.b);
-  const g = [];
-  for (const v of niceTicks(top)) {
-    g.push(s("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "grid" }));
-    g.push(s("text", { x: m.l - 6, y: Y(v) + 4, class: "tick", "text-anchor": "end" }, fmtNumber(v, v % 1 ? 1 : 0)));
-  }
-  g.push(s("line", { x1: m.l, x2: W - m.r, y1: Y(plateSize), y2: Y(plateSize), class: "ceiling" },
-    s("title", null, t("plateSizeLine", { v: fmtNumber(plateSize, 1), u: unitOf(cs.measure) }))));
-  g.push(s("text", { x: W - m.r, y: Y(plateSize) - 4, class: "tick", "text-anchor": "end" }, t("plateSize")));
-  rows.forEach((r, i) => {
-    const cx = m.l + bw * (i + 0.5);
-    const tip = `${rowLabel(r)}${r.role !== "sample" ? ` (${t(`role_${r.role}`)})` : ""}: ${fmtNumber(r.mean, 2)}${r.sd != null ? ` ± ${fmtNumber(r.sd, 2)}` : ""} ${unitOf(cs.measure)} (n = ${r.n})`;
-    if (r.mean != null) g.push(s("rect", { x: cx - bw * 0.3, y: Y(r.mean), width: bw * 0.6, height: Math.max(0, Y(0) - Y(r.mean)), class: r.role !== "sample" ? "cmp-bar control" : "cmp-bar" }, s("title", null, tip)));
-    if (r.sd != null) {
-      const y1 = Y(r.mean + r.sd), y2 = Y(Math.max(0, r.mean - r.sd));
-      g.push(s("path", { d: `M${cx},${y1}V${y2}M${cx - 9},${y1}H${cx + 9}M${cx - 9},${y2}H${cx + 9}`, class: "cmp-err" }));
-    }
-    // Technical replicates (individual plates) as small faint dots behind their biological replicate.
-    if (r.techAveraged) r.plates.forEach((p, j) => g.push(s("circle", { cx: cx + ((j % 5) - 2) * 4, cy: Y(p.value), r: 2.2, class: "cmp-plate" }, s("title", null, `${p.img.name}: ${fmtNumber(p.value, 2)}`))));
-    r.units.forEach((u, j) => {
-      const x = cx + (r.units.length > 1 ? (j / (r.units.length - 1) - 0.5) * bw * 0.42 : 0);
-      const complete = u.plates.some((p) => p.complete);
-      const tipU = `${u.bioRep != null ? `${t("short_bioRep")} ${u.bioRep}` : u.plates[0].img.name}: ${fmtNumber(u.value, 2)} ${unitOf(cs.measure)}${complete ? ` (${t("complete")})` : ""}`;
-      g.push(complete
-        ? s("rect", { x: x - 4.5, y: Y(u.value) - 4.5, width: 9, height: 9, class: "cmp-dot complete" }, s("title", null, tipU))
-        : s("circle", { cx: x, cy: Y(u.value), r: 4.5, class: "cmp-dot" }, s("title", null, tipU)));
-    });
-    if (r.stars) g.push(s("text", { x: cx, y: Y((r.mean ?? 0) + (r.sd ?? 0)) - 8, class: "cmp-stars", "text-anchor": "middle" }, r.stars));
-    const label = rowLabel(r);
-    g.push(s("text", { x: cx, y: H - m.b + 16, class: "tick", "text-anchor": "middle" }, label.length > 13 ? `${label.slice(0, 12)}…` : label, s("title", null, label)));
-    g.push(s("text", { x: cx, y: H - m.b + 31, class: "tick", "text-anchor": "middle" }, `n = ${r.n}`));
+/** The dot plot of a family with its toolbar (Edit chart, Export); options shared by every family (exp.charts.compare). */
+function plot(family, cs, plateSize, { exp, title, colorIndex, series, onSaved }) {
+  const ctx = { measure: cs.measure, plateSize, title, colorIndex };
+  return chartBlock({
+    exp, key: "compare", className: "cmp-chart", caption: "", defaultTitle: title, ariaLabel: `${t("comparison")} ${title || ""}`,
+    defaultY: t(`cmp_${cs.measure}`), dialogTitle: title, series, orderable: true, editorNote: t("chCompareNote"),
+    fileBase: `${exp.name}-comparison${title ? `-${title}` : ""}`,
+    build: (opts, { inSvgTitle }) => compareScene(family, opts, { ...ctx, inSvgTitle }),
+    csv: (opts) => compareCsvRows(family, opts, { measure: cs.measure, group: title || "" }),
+    maxWidth: (scene) => Math.max(scene.width, 320) * 1.25,
+    onSaved,
   });
-  g.push(s("line", { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, class: "axis" }), s("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "axis" }));
-  g.push(s("text", { x: 14, y: (m.t + H - m.b) / 2, class: "axis-label", "text-anchor": "middle", transform: `rotate(-90 14 ${(m.t + H - m.b) / 2})` }, t(`cmp_${cs.measure}`)));
-  return h("figure", { class: "chart cmp-chart" }, title ? h("figcaption", null, title) : null,
-    s("svg", { viewBox: `0 0 ${W} ${H}`, style: `max-width: ${Math.max(W, 320) * 1.25}px`, role: "img", "aria-label": `${t("comparison")} ${title || ""}` }, g));
 }
 
 function table(family, cs, showGroup) {
@@ -154,7 +119,19 @@ export function comparisonCard(exp, images, settings) {
   const d = plateDiameter(images, exp, settings);
   const plateSize = cs.measure === "areaMm2" ? Math.PI * (d / 2) ** 2 : d;
   const showGroup = cs.pairing === "global" && cs.groupBy.length > 0;
-  const families = cmp.nControls ? cmp.families.filter((f) => f.control || f.rows.some((r) => r.nPlates)).map((f) => {
+  // Conditions of every family (keys shared across families, so colours and order match between plots).
+  const shownFamilies = cmp.families.filter((f) => f.control || f.rows.some((r) => r.nPlates));
+  const chartSeries = [];
+  for (const f of shownFamilies) for (const r of familyRows(f)) {
+    if (!chartSeries.some((x) => x.key === rowKey(r))) chartSeries.push({ key: rowKey(r), label: `${rowLabel(r)}${r.role !== "sample" && r.condition ? ` (${t(`role_${r.role}`).toLowerCase()})` : ""}`, control: r.role !== "sample", marker: true });
+  }
+  const colorIndex = chartSeries.map((x) => x.key);
+  const redraw = () => {
+    const fresh = comparisonCard(exp, images, settings);
+    fresh.open = true;
+    card.replaceWith(fresh);
+  };
+  const families = cmp.nControls ? shownFamilies.map((f) => {
     const title = cs.pairing === "global" ? t("allImages") : groupLabel(cs.groupBy, f.groupVals) || t("allImages");
     return h("div", { class: "cmp-family" },
       h("h3", null, title),
@@ -162,7 +139,7 @@ export function comparisonCard(exp, images, settings) {
         ? t("anovaLine", { F: fmtNumber(f.anova.F, 2), d1: f.anova.df1, d2: f.anova.df2, p: fmtP(f.anova.p) })
         : f.control ? t("anovaNa") : ""),
       table(f, cs, showGroup),
-      plot(f, cs, plateSize, null));
+      plot(f, cs, plateSize, { exp, title, colorIndex, series: chartSeries, onSaved: redraw }));
   }) : [];
 
   const csv = () => {
