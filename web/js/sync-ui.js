@@ -8,7 +8,7 @@ import { h } from "./dom.js";
 import { t } from "./i18n.js";
 import { pickerConfigured, pickFilesIn, pickFolder } from "./picker.js";
 import { enableSync, engine, isSyncing, lastSyncError, onSyncChange, shareLink, syncAvailable, syncNow } from "./sync-app.js";
-import { confirmDialog, modal, showError, toast } from "./ui.js";
+import { busy, confirmDialog, idle, modal, showError, toast } from "./ui.js";
 
 const ICON = { synced: "☁✓", pending: "☁…", syncing: "⟳", conflict: "☁!", error: "☁✕", access: "☁🔒", off: "☁" };
 const emailOk = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
@@ -93,7 +93,7 @@ export function syncDialog(exp) {
         if (st.shared) parts.push(h("p", { class: "small" }, writer ? t("syncWriter") : [h("span", { class: "tag" }, t("syncReadOnly")), " ", t("syncReadOnlyHint")]));
         if (s === "access") parts.push(accessBox(st, draw));
         if (st.conflicts?.length) parts.push(conflictsBox(st, draw));
-        if (st.folderId && st.role === "owner") parts.push(await shareBox(exp, st));
+        if (st.folderId && st.role === "owner") parts.push(h("p", { class: "small" }, h("button", { type: "button", class: "link", onclick: () => { done(); shareDialog(exp); } }, "👥 ", t("shareOpen"))));
         else if (st.folderId && st.shared) parts.push(h("p", { class: "muted small" }, t("shareNeedsOwner")));
       }
       parts.push(h("div", { class: "actions dialog-actions" },
@@ -156,8 +156,8 @@ async function shareBox(exp, st) {
         listPeople();
       } catch (err) { showError(err); }
     } },
-    h("label", null, t("shareEmail"), email), h("label", null, t("shareRole"), role), message,
-    h("button", { type: "submit", class: "primary" }, t("shareButton"))),
+    h("label", null, t("shareEmail"), email), h("label", null, t("shareRole"), role),
+    h("button", { type: "submit", class: "primary" }, t("shareButton")), message),
     h("h3", null, t("sharePeople")), people,
     h("label", null, t("shareLink"), h("div", { class: "share-link" }, h("input", { value: link, readonly: true, onfocus: (e) => e.target.select() }),
       h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(link); toast(t("shareCopied"), "ok"); } catch (e) { showError(e); } } }, t("shareCopy")))),
@@ -217,18 +217,32 @@ export function syncPanel() {
 
 /** Picks a shared experiment folder (optionally the one of a share link), adds it and synchronises it.
  *  Resolves to the local experiment id, or null. */
+/** Runs fn with a loading overlay that follows the sync progress of the experiment being opened. */
+async function withLoading(name, fn) {
+  const show = async () => {
+    const st = (await engine.states()).find((s) => s.progress);
+    const p = st?.progress;
+    busy(p?.total ? t("openLoadingN", { name: p.name || name, i: p.done, n: p.total }) : t("openLoading", { name: p?.name || name }),
+      p?.total ? p.done / p.total : null);
+  };
+  busy(t("openLoading", { name }));
+  const off = onSyncChange(show);
+  try { return await fn(); } finally { off(); idle(); }
+}
+
 export async function openShared(folderId = null) {
   try {
     if (!drive.isConnected()) await connectDrive();
     const picked = await pickFolder({ folderId, title: t("openTitle") });
     if (!picked?.length) return null;
-    let st = await engine.addShared(picked[0].id);
-    await engine.syncExperiment(st.uid);
+    const name = (picked[0].name || "").replace(/ \[[^\]]*\]$/, "");
+    let st = await withLoading(name, () => engine.addShared(picked[0].id));
+    await withLoading(name, () => engine.syncExperiment(st.uid));
     st = await engine.state(st.uid) ?? (await engine.states()).find((s) => s.folderId === picked[0].id);
     if (st?.status === "access") {
       if (await pickFilesIn(st.folderId, { title: t("syncGrantAccess") })) {
         if (st.uid.startsWith("folder:")) { await engine.forget(st.uid); st = await engine.addShared(st.folderId); }
-        await engine.syncExperiment(st.uid);
+        await withLoading(name, () => engine.syncExperiment(st.uid));
         st = await engine.state(st.uid);
       }
     }
@@ -251,7 +265,7 @@ const notified = () => { try { return new Set(JSON.parse(localStorage.getItem(NO
  *  Resolves to the local experiment id, or null. */
 export async function acceptInvite(invite) {
   try {
-    let st = await engine.acceptInvite(invite.folderId);
+    const st = await withLoading(invite.name, () => engine.acceptInvite(invite.folderId));
     if (!st?.expId && pickerConfigured()) return await openShared(invite.folderId);
     if (!st?.expId) { toast(t("inviteNeedsLink"), "error"); return null; }
     toast(t("openAdded", { name: invite.name }), "ok");
@@ -294,4 +308,30 @@ export function startInviteNotices() {
     }
     try { localStorage.setItem(NOTIFIED_KEY, JSON.stringify([...seen].slice(-200))); } catch { /* ignore */ }
   });
+}
+
+// ------------------------------------------------------------------ Share button (experiment page)
+/** "Share" button for the experiment page header: connects Drive and synchronises the experiment if needed,
+ *  then opens the sharing dialog (people, permission, link). Hidden when Drive is not configured. */
+export function shareButton(exp) {
+  if (!syncAvailable()) return null;
+  return h("button", { type: "button", class: "share-button", title: t("shareButtonHint"), onclick: () => shareDialog(exp) },
+    h("span", { "aria-hidden": "true" }, "👥 "), h("span", { class: "share-label" }, t("shareTitle")));
+}
+
+export async function shareDialog(exp) {
+  try {
+    if (!drive.isConnected()) await connectDrive();
+    let st = await engine.stateOfExperiment(exp);
+    if (st?.shared && st.role !== "owner") { toast(t("shareNeedsOwner"), "error"); return; }
+    if (!st?.enabled || !st.folderId) { // it is shared through its folder in Drive: synchronise it first
+      await withLoading(exp.name, () => enableSync(exp));
+      st = await engine.stateOfExperiment(exp);
+    }
+    if (!st?.folderId) { toast(t("shareNeedsSync"), "error"); return; }
+    const box = await shareBox(exp, st);
+    await modal((close) => h("div", { class: "sync-dialog share-dialog" },
+      h("h2", null, "👥 ", t("shareTitle"), " · ", exp.name), box,
+      h("div", { class: "actions dialog-actions" }, h("button", { type: "button", class: "primary", onclick: () => close(null) }, t("ok")))));
+  } catch (e) { if (e?.message !== t("driveNoticeCancelled")) showError(e); }
 }

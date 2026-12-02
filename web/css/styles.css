@@ -366,6 +366,7 @@ kbd { font: 0.85em ui-monospace, monospace; background: var(--surface-2); border
   .page-head .head-actions > :first-child { flex: 1 1 100%; }
   .page-head .head-actions > :not(:first-child) { flex: 1 1 0; min-width: 0; justify-content: center; }
   .page-head .head-actions .menu > summary { width: 100%; justify-content: center; }
+  .share-button .share-label { display: none; } /* icon only on phones */
   .page-head .head-actions > .menu { flex: 0 0 auto; }
   .stat-tiles { grid-template-columns: 1fr 1fr; }
   .series-card > .section-head { flex-direction: column; }
@@ -764,8 +765,13 @@ tbody.collapsed tr:not(.group-row) { display: none; }
 .sync-replaced[open] { gap: 8px; }
 .sync-replaced ul, .share-people, .sync-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .share-people li, .sync-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.share-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
-.share-form > input, .share-form > button { grid-column: 1 / -1; }
+.share-form, .dialog .share-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; } /* beats ".dialog form" (flex) */
+.share-form > label { display: flex; flex-direction: column; gap: 4px; text-align: left; min-width: 0; }
+.share-form > label:first-of-type { grid-column: 1 / 2; }
+.share-form > input { grid-column: 1 / -1; }
+.share-form > button { white-space: nowrap; }
+.share-dialog { overflow-x: hidden; }
+.share-dialog .sync-box > h3:first-child { display: none; } /* the dialog title already says Share */
 .share-link { display: flex; gap: 6px; }
 .share-link input { flex: 1; min-width: 0; }
 .sync-readonly-note { background: var(--surface-2); border-radius: 8px; padding: 8px 12px; margin: 0; }
@@ -773,7 +779,8 @@ tbody.collapsed tr:not(.group-row) { display: none; }
 .open-steps li { margin: 4px 0; }
 .about-static { max-width: 640px; margin: 48px auto; padding: 0 16px; text-align: center; }
 @media (max-width: 560px) {
-  .share-form { grid-template-columns: 1fr; }
+  .share-form, .dialog .share-form { grid-template-columns: 1fr; }
+  .share-form > label:first-of-type { grid-column: auto; }
   .card-actions .sync-chip .sync-chip-label { display: none; }
 }
 

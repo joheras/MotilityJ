@@ -22,7 +22,7 @@ import { requestPersistence } from "../pwa.js";
 import { checkPhoto } from "../quality.js";
 import { qualityBadge, storedQuality } from "../quality-ui.js";
 import { seriesCard } from "../series-ui.js";
-import { readOnlyNote, syncChip } from "../sync-ui.js";
+import { readOnlyNote, shareButton, syncChip } from "../sync-ui.js";
 import { needsReview, overlayThumb } from "../thumbs.js";
 import { busy, confirmDialog, fileButton, idle, menu, showError, toast } from "../ui.js";
 import { deleteExperimentAsk, renameExperiment } from "./experiments.js";
@@ -205,7 +205,7 @@ export async function render(view, { expId }, ctx) {
       h("div", { class: "actions head-actions" },
         h("button", { class: pending ? "primary" : "", onclick: analyseAll, disabled: none }, "▶ ", analyseLabel),
         none ? null : h("a", { class: "button iso-link", href: `#/e/${exp.id}/isolates`, title: t("isoOpenHint"), "aria-label": t("isoOpen") }, "▦", h("span", { class: "iso-link-label" }, " ", t("isoOpen"))),
-        syncChip(exp, { onChange: draw }), exportMenu, moreMenu));
+        shareButton(exp), syncChip(exp, { onChange: draw }), exportMenu, moreMenu));
 
     // Summary tiles: what the experiment found, and what still needs attention.
     const areas = images.filter((i) => i.result?.klass === "incomplete").map((i) => rowContext(i, exp, settings).m?.areaMm2).filter(Number.isFinite);

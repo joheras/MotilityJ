@@ -38,7 +38,7 @@ export const strings = {
   inviteNeedsLink: "Google has not given MotilityJ access to that experiment yet: open the link of the sharing e-mail.",
 
   // sharing
-  shareTitle: "Share", shareLead: "People you add get an e-mail from Google with access to this experiment's folder in Drive, and open it in their MotilityJ with the link below.",
+  shareTitle: "Share", shareButtonHint: "Share this experiment with other people through Google Drive", shareOpen: "Share this experiment…", shareLead: "People you add get an e-mail from Google with access to this experiment's folder in Drive, and open it in their MotilityJ with the link below.",
   shareEmail: "E-mail", shareRole: "Permission", shareReader: "Can view", shareWriter: "Can edit",
   shareMessage: "Message (optional)", shareButton: "Share", shareDone: "Shared with {email}.",
   sharePeople: "People with access", shareNone: "Not shared with anyone.", shareRemove: "Remove access",
@@ -55,6 +55,7 @@ export const strings = {
   openStep2: "Choose the shared experiment folder in the Google window.",
   openStep3: "If asked, choose all the files inside the folder too.",
   openChoose: "Choose the experiment…", openAdded: "“{name}” was added to your experiments.", openOpenIt: "Open the experiment",
+  openLoading: "Loading “{name}” from Google Drive…", openLoadingN: "Loading “{name}” from Google Drive… {i} / {n} images",
   openNotExperiment: "That folder is not a MotilityJ experiment.",
 
   // legal

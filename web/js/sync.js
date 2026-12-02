@@ -216,9 +216,16 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     }
     const localImgs = new Map((await store.listImages(local.id)).map((i) => [i.id, i]));
     const uids = new Set([...localImgs.keys(), ...byKey.keys(), ...Object.keys(st.items)]);
-    let pending = 0;
+    let pending = 0, done = 0, lastEmit = 0;
+    // Progress for the UI ("Loading … 12 / 40 images"), reported at most every 300 ms.
+    const progress = (final = false) => {
+      st.progress = final ? null : { done, total: uids.size, name: local.name };
+      if (final || now() - lastEmit > 300) { lastEmit = now(); emit(); }
+    };
+    progress();
     for (const uid of uids) {
       const L = localImgs.get(uid), R = byKey.get(uid)?.rec ? byKey.get(uid) : null, B = st.items[uid];
+      done++;
       try {
         const r = await syncImage(st, local, uid, L, R, B, byKey.get(uid) || {}, tombs, writer);
         if (r === "tomb") { tombs[uid] = now(); docDirty = true; }
@@ -226,11 +233,13 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
         if (r === "pending") pending++;
         if (r === "pushedNew") docDirty = true;
       } catch (e) {
-        if (e?.kind === "auth" || e?.kind === "offline") throw e;
+        if (e?.kind === "auth" || e?.kind === "offline") { progress(true); throw e; }
         pending++;
         st.error = e.message || String(e);
       }
+      progress();
     }
+    progress(true);
 
     // Images listed in experiment.json that this account cannot see (shared folder; drive.file access).
     const index = doc?.images || st.index || [];
