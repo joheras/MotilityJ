@@ -1,8 +1,10 @@
 // Image review: image with the plate circle and the growth contour; pinch-zoom and pan; class toggle;
-// contour editing (drag/insert/delete vertices, freehand redraw, Segment Anything prompts); plate adjustment;
-// live area and shape measurements; per-image metadata; undo.
+// contour editing (brush/erase/push/magic wand and whole-outline operations from region-tools.js,
+// drag/insert/delete vertices, freehand redraw, Segment Anything prompts); plate adjustment;
+// live area and shape measurements; per-image metadata; undo/redo.
 import { analyse } from "../analyze.js";
 import { deepMotilityTool } from "../deepmotility/review-tool.js";
+import { modeIcon } from "../edit-icons.js";
 import * as db from "../db.js";
 import { fmtNumber, h, s, setAttrs } from "../dom.js";
 import { distToSegment, mmPerPx, polygonArea, simplify } from "../geometry.js";
@@ -14,10 +16,13 @@ import { reviewPhenotype } from "../phenotype-ui.js";
 import { imageMetaFields } from "../metadata-ui.js";
 import { qualityBadge, qualityList } from "../quality-ui.js";
 import { needsReview } from "../thumbs.js";
+import { REGION_MODES, regionTools } from "../region-tools.js";
 import { busy, confirmDialog, idle, showError, toast } from "../ui.js";
 
-const MODES = ["view", "vertices", "draw", "plate", "sam"];
-const MODE_ICONS = { view: "✋", vertices: "◆", draw: "✎", plate: "◯", sam: "✦" };
+// Region tools first: they are the quickest way to correct an outline.
+const MODES = [...REGION_MODES, "view", "vertices", "draw", "plate", "sam"];
+const MODE_KEYS = { brush: "B", erase: "E", push: "P", wand: "W", view: "V" };
+let lastMode = "view"; // the tool in use is kept from one image to the next
 const sam = () => import("../sam/index.js"); // loaded only when the SAM tool is opened
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 
@@ -33,7 +38,7 @@ export async function render(view, { expId, imageId }, ctx) {
   const url = URL.createObjectURL(img.blob);
   let result = clone(img.result);
   let mode = "view";
-  const undoStack = [];
+  const undoStack = [], redoStack = [];
   let vb = { x: 0, y: 0, w: W, h: H };
   let draft = null; // freehand points while drawing
   // Segment Anything: prompts of the current outline ({box, points: [[x, y, positive]]}), state of the
@@ -64,6 +69,19 @@ export async function render(view, { expId, imageId }, ctx) {
     return [p.x, p.y];
   };
 
+  const tools = regionTools({ svg, W, H, img, getResult: () => result, unitsPerPx, toImage, snapshot: () => snapshot(),
+    setLive: (c) => { ensureResult().contour = c; result.areaPx = polygonArea(c); drawOverlay(); updateArea(); },
+    commit: (c, snap = snapshot()) => {
+      ensureResult();
+      pushUndo(snap);
+      result.contour = c;
+      if (c.length >= 3) result.klass = "incomplete";
+      changed({ contour: true });
+    },
+    replace: (c) => { result.contour = c; changed({ contour: true }); },
+    revert: (snap) => { result = snap; drawOverlay(); updatePanel(); } });
+  const TOOL_KINDS = new Set(["brush", "push", "wand"]);
+
   function setView(v) {
     const w = Math.min(W, Math.max(W / 40, v.w)), hh = (w * H) / W;
     const x = Math.min(Math.max(v.x, 0), W - w), y = Math.min(Math.max(v.y, 0), H - hh);
@@ -88,6 +106,7 @@ export async function render(view, { expId, imageId }, ctx) {
     setAttrs(draftEl, { points: draft ? draft.map((q) => q.join(",")).join(" ") : "", display: draft ? null : "none" });
     handles.replaceChildren();
     samLayer.replaceChildren();
+    tools.draw();
     const r = 5 * u;
     if (mode === "sam") {
       const b = samDrag || samPrompts.box;
@@ -122,6 +141,7 @@ export async function render(view, { expId, imageId }, ctx) {
   function pushUndo(snap, prompts = samPrompts) {
     undoStack.push({ result: snap, prompts: clone(prompts) });
     if (undoStack.length > 50) undoStack.shift();
+    redoStack.length = 0;
   }
   function changed({ contour = false } = {}) {
     result.edited = true;
@@ -130,9 +150,12 @@ export async function render(view, { expId, imageId }, ctx) {
     updatePanel();
     scheduleSave();
   }
-  function undo() {
-    if (!undoStack.length) return;
-    ({ result, prompts: samPrompts } = undoStack.pop());
+  function undo() { step(undoStack, redoStack); }
+  function redo() { step(redoStack, undoStack); }
+  function step(from, to) {
+    if (!from.length) return;
+    to.push({ result: snapshot(), prompts: clone(samPrompts) });
+    ({ result, prompts: samPrompts } = from.pop());
     samSeq++; // a SAM answer still on its way belongs to the undone state
     drawOverlay();
     updatePanel();
@@ -165,6 +188,8 @@ export async function render(view, { expId, imageId }, ctx) {
     const p = toImage(e), u = unitsPerPx();
     const tol = (e.pointerType === "touch" ? 22 : 10) * u;
     const start = { client: [e.clientX, e.clientY], vb: { ...vb }, u };
+    const tool = tools.start(e, p, start);
+    if (tool) return tool;
     if (mode === "vertices" && result?.contour?.length) {
       const pts = result.contour;
       let best = -1, bd = Infinity;
@@ -207,7 +232,8 @@ export async function render(view, { expId, imageId }, ctx) {
       return;
     }
     const p = toImage(e);
-    if (g.kind === "vertex") {
+    if (TOOL_KINDS.has(g.kind)) tools.move(g, e, p);
+    else if (g.kind === "vertex") {
       result.contour[g.index] = [Math.min(Math.max(p[0], 0), W), Math.min(Math.max(p[1], 0), H)];
       result.areaPx = polygonArea(result.contour);
       g.moved = true;
@@ -242,6 +268,7 @@ export async function render(view, { expId, imageId }, ctx) {
     const g = gesture;
     gesture = null;
     if (!g) return;
+    if (TOOL_KINDS.has(g.kind)) { tools.end(g, commit); return; }
     if (g.kind === "sam") {
       const box = samDrag;
       samDrag = null;
@@ -284,11 +311,12 @@ export async function render(view, { expId, imageId }, ctx) {
   }
 
   svg.addEventListener("pointerdown", (e) => {
-    if (e.button > 0) return;
+    if (e.button > 2) return;
     try { svg.setPointerCapture(e.pointerId); } catch { /* synthetic or already released pointer */ }
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.size === 1) {
-      gesture = startGesture(e);
+      // The middle and right buttons move the image in every mode (left drags paint with the brushes).
+      gesture = e.button > 0 ? { kind: "pan", client: [e.clientX, e.clientY], vb: { ...vb }, u: unitsPerPx() } : startGesture(e);
     } else if (pointers.size === 2) {
       // A second finger turns any gesture into pinch-zoom; a half-done edit is discarded.
       endGesture(false);
@@ -299,7 +327,7 @@ export async function render(view, { expId, imageId }, ctx) {
     e.preventDefault();
   });
   svg.addEventListener("pointermove", (e) => {
-    if (!pointers.has(e.pointerId)) return;
+    if (!pointers.has(e.pointerId)) { if (e.pointerType !== "touch") tools.hover(e); return; }
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (!gesture) return;
     if (gesture.kind === "pinch") {
@@ -311,6 +339,7 @@ export async function render(view, { expId, imageId }, ctx) {
       const now = toImage({ clientX: (a[0] + b[0]) / 2, clientY: (a[1] + b[1]) / 2 });
       setView({ x: vb.x + g.anchor[0] - now[0], y: vb.y + g.anchor[1] - now[1], w: vb.w });
     } else moveGesture(e);
+    if (e.pointerType !== "touch" || gesture?.kind !== "pan") tools.hover(e);
   });
   const up = (e, commit) => {
     if (!pointers.delete(e.pointerId)) return;
@@ -321,6 +350,7 @@ export async function render(view, { expId, imageId }, ctx) {
       } else if (!pointers.size) gesture = null;
     } else if (!pointers.size) endGesture(commit);
   };
+  svg.addEventListener("pointerleave", () => { if (!pointers.size) tools.leave(); });
   svg.addEventListener("pointerup", (e) => up(e, true));
   svg.addEventListener("pointercancel", (e) => up(e, false));
   svg.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), toImage(e)); }, { passive: false });
@@ -342,9 +372,12 @@ export async function render(view, { expId, imageId }, ctx) {
   const scaleEl = h("div", { class: "muted small" });
   const statusEl = h("div", { class: "small" });
   const savedEl = h("span", { class: "muted small saved" });
-  const modeBtns = MODES.map((m) => h("button", { type: "button", "data-mode": m, onclick: () => setMode(m), title: t(`mode_${m}_help`) }, MODE_ICONS[m], " ", t(`mode_${m}`)));
+  const modeBtns = MODES.map((m) => h("button", { type: "button", "data-mode": m, onclick: () => setMode(m),
+    title: MODE_KEYS[m] ? `${t(`mode_${m}`)} (${MODE_KEYS[m]}) · ${t(`mode_${m}_help`)}` : t(`mode_${m}_help`), "aria-keyshortcuts": MODE_KEYS[m] },
+  modeIcon(m), h("span", null, t(`mode_${m}`))));
   const modeHelp = h("p", { class: "help" });
-  const undoBtn = h("button", { onclick: undo }, "↶ ", t("undo"));
+  const undoBtn = h("button", { onclick: undo, title: `${t("undo")} (Ctrl+Z)` }, "↶ ", t("undo"));
+  const redoBtn = h("button", { onclick: redo, title: `${t("redo")} (Ctrl+Shift+Z)` }, "↷ ", t("redo"));
   const samSignBtns = [false, true].map((ex) => h("button", { type: "button", onclick: () => { samExclude = ex; updatePanel(); } },
     ex ? "− " : "+ ", t(ex ? "samExclude" : "samInclude")));
   const samClearBtn = h("button", { type: "button", onclick: () => { samPrompts = { box: null, points: [] }; samSeq++; drawOverlay(); updatePanel(); } }, t("samClear"));
@@ -366,6 +399,7 @@ export async function render(view, { expId, imageId }, ctx) {
   }
   function setMode(m) {
     mode = m;
+    if (m !== "sam" && m !== "plate") lastMode = m;
     editor.dataset.mode = m;
     drawOverlay();
     updatePanel();
@@ -434,6 +468,8 @@ export async function render(view, { expId, imageId }, ctx) {
     modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
     modeHelp.textContent = t(`mode_${mode}_help`);
     undoBtn.disabled = !undoStack.length;
+    redoBtn.disabled = !redoStack.length;
+    tools.update(mode);
     samPanel.hidden = mode !== "sam" || samState !== "ready";
     samSignBtns.forEach((b, i) => b.classList.toggle("active", samExclude === (i === 1)));
     samClearBtn.disabled = !samPrompts.box && !samPrompts.points.length;
@@ -487,10 +523,12 @@ export async function render(view, { expId, imageId }, ctx) {
     h("div", { class: "area-box" }, h("div", { class: "muted small" }, t("growthArea")), areaEl, scaleEl,
       h("details", { class: "measures-box", open: true }, h("summary", { class: "small" }, t("measurements")), measuresEl), phenotypeEl),
     h("h3", null, t("edit")),
-    h("div", { class: "mode-grid", role: "group" }, modeBtns),
+    h("div", { class: "mode-grid mode-grid-main", role: "group", "aria-label": t("editCorrect") }, modeBtns.slice(0, REGION_MODES.length)),
+    h("div", { class: "mode-grid", role: "group", "aria-label": t("editOther") }, modeBtns.slice(REGION_MODES.length)),
     modeHelp,
+    tools.panel,
     samPanel,
-    h("div", { class: "btn-row" }, undoBtn, h("button", { onclick: reanalyse }, "⟳ ", result ? t("reanalyse") : t("analyse"))),
+    h("div", { class: "btn-row" }, undoBtn, redoBtn, h("button", { onclick: reanalyse }, "⟳ ", result ? t("reanalyse") : t("analyse"))),
     dm.element,
     h("label", null, t("colNotes"), notesEl),
     h("details", { class: "meta-box", open: true }, h("summary", null, h("h3", null, t("imageMetadata"))),
@@ -507,17 +545,22 @@ export async function render(view, { expId, imageId }, ctx) {
     h("div", { class: "step-layout" }, h("div", { class: "editor-col" }, editor, legend), panel));
 
   const onKey = (e) => {
-    if (e.target.closest?.("input, textarea, select")) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
-    else if (e.key === "Escape" && mode === "sam") samClearBtn.click();
+    if (e.target.closest?.("input:not([type=range]), textarea, select")) return;
+    const k = e.key.toLowerCase(), byKey = Object.keys(MODE_KEYS).find((m) => MODE_KEYS[m].toLowerCase() === k);
+    if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
+    else if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); undo(); }
     else if (e.key === "ArrowLeft" && e.altKey) go(idx - 1);
     else if (e.key === "ArrowRight" && e.altKey) go(idx + 1);
+    else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (tools.key(e)) e.preventDefault();
+    else if (byKey && !e.shiftKey) setMode(byKey);
+    else if (e.key === "Escape" && mode === "sam") samClearBtn.click();
   };
   document.addEventListener("keydown", onKey);
   const onResize = () => drawOverlay();
   window.addEventListener("resize", onResize);
 
-  setMode("view");
+  setMode(lastMode);
   setView(vb);
   requestAnimationFrame(drawOverlay); // handle sizes need the laid-out svg
   if (!result) toast(t("notAnalysedHint"));
@@ -528,5 +571,6 @@ export async function render(view, { expId, imageId }, ctx) {
     if (saveTimer) save();
     URL.revokeObjectURL(url);
     dm.destroy();
+    tools.destroy();
   };
 }
