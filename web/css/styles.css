@@ -361,8 +361,11 @@ kbd { font: 0.85em ui-monospace, monospace; background: var(--surface-2); border
   .results .badge { padding: 1px 6px; font-size: 0.75rem; }
   .table-wrap, .table-tools [data-cols], .results-table-only { display: none; }
   .result-list { display: block; }
-  .page-head .head-actions { width: 100%; flex-wrap: nowrap; }
-  .page-head .head-actions > button { flex: 1 1 auto; }
+  /* Analyse on its own line, the other actions (isolates, sync, export, more) on the next one. */
+  .page-head .head-actions { width: 100%; flex-wrap: wrap; }
+  .page-head .head-actions > :first-child { flex: 1 1 100%; }
+  .page-head .head-actions > :not(:first-child) { flex: 1 1 0; min-width: 0; justify-content: center; }
+  .page-head .head-actions .menu > summary { width: 100%; justify-content: center; }
   .page-head .head-actions > .menu { flex: 0 0 auto; }
   .stat-tiles { grid-template-columns: 1fr 1fr; }
   .series-card > .section-head { flex-direction: column; }
@@ -647,7 +650,9 @@ label.inline-label { display: inline-flex; flex-direction: row; align-items: cen
 /* Phones: the links, Capture, Drive and Install do not fit next to the brand: they wrap below it. */
 @media (max-width: 560px) {
   .topbar { flex-wrap: wrap; gap: 6px 10px; }
-  .topbar-user { flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; font-size: 0.85rem; }
+  .topbar-user { flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 6px 6px; font-size: 0.82rem; }
+  .topbar-user .theme-toggle { display: none; } /* no room on phones: Settings → Appearance */
+  .topbar-user .drive-pill { padding-inline: 8px; }
 }
 /* ------------------------------------------- metadata from file names, groups */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -50,7 +50,7 @@ const en = {
   export: "Export", exportHint: "Download the results or a backup of this experiment",
   exportExcelItem: "Excel workbook (.xlsx)", exportCsvItem: "Table for R / Python (.csv)", backupItem: "Backup with images (.motilityj.json)",
   moreActions: "More actions", meanIncompleteArea: "mean area, incomplete (mm²)",
-  appearance: "Appearance", appearanceHelp: "Also available with the theme button (half circle, sun or moon) in the top bar. Saved on this device.",
+  appearance: "Appearance", appearanceHelp: "On computers it is also in the top bar (half circle, sun or moon button). Saved on this device.",
   theme: "Theme", themeHint: "click to change", theme_auto: "automatic (like the system)", theme_light: "light", theme_dark: "dark",
   needsReview: "check", needsReviewHint: "The automatic analysis is unsure about this image. Open it, check the outline and the class, then fix it or press ✓ Looks right.",
   reviewUnsure: "The automatic analysis is unsure about this image (confidence {pct} %). Check the outline and the class: correct them if needed, or confirm them.",
