@@ -78,7 +78,8 @@ export const isSyncing = () => engine.isRunning();
 export const lastSyncError = () => lastError;
 export const syncAvailable = () => { try { return drive.isConfigured(); } catch { return false; } };
 
-/** True when this browser has something to synchronise (so that connecting alone creates nothing in Drive). */
+/** True when this browser has something to synchronise: always with "sync all" (the default), so connecting
+ *  Google Drive synchronises every experiment and finds the ones shared with this account. */
 async function anythingToSync() {
   const g = await engine.getGlobal();
   return g.syncAll || (await engine.states()).some((s) => s.enabled);

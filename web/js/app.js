@@ -6,6 +6,7 @@ import { t } from "./i18n.js";
 import { applyUpdate, canInstall, onPwaChange, promptInstall, registerServiceWorker, updateAvailable } from "./pwa.js";
 import { THEMES, applyTheme, getTheme, onThemeChange, setTheme } from "./theme.js";
 import { startSync } from "./sync-app.js";
+import { startInviteNotices } from "./sync-ui.js";
 import { showError } from "./ui.js";
 import * as capturePage from "./pages/capture.js";
 import * as experimentPage from "./pages/experiment.js";
@@ -126,6 +127,7 @@ async function boot() {
     return;
   }
   startSync(); // Drive synchronisation triggers (nothing runs unless Drive is configured and connected)
+  startInviteNotices(); // "X shared an experiment with you"
   window.addEventListener("hashchange", () => route(view, links));
   await route(view, links);
 }

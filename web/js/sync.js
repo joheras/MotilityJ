@@ -34,6 +34,13 @@
 //   engine.enable(expId) / engine.disable(uid) / engine.setSyncAll(bool) / engine.getGlobal()
 //   engine.states() / engine.state(uid) / engine.onChange(cb)
 //   engine.addShared(folderId)             -> state (folder picked with the Google Picker)
+//   engine.invites()                       -> experiments shared with this account that are not here yet
+//   engine.acceptInvite(folderId) / engine.dismissInvite(folderId)
+// Sync all is ON by default (global.syncAll): connecting Google Drive synchronises every experiment of this
+// browser and brings the ones of the user's other computers, without pressing anything. It can be turned off.
+// Shared experiments: every full sync looks for MotilityJ experiment folders shared with this account
+// (sharedWithMe; drive.file lets the app see files created by MotilityJ, also in other people's Drive) that
+// are not added yet, and lists them as invitations (global.invites) for the UI to announce.
 //   engine.share(uid, email, role, message) / engine.listShares(uid) / engine.unshare(uid, permissionId)
 //   engine.restoreConflict(uid, index) / engine.dismissConflicts(uid)
 //   engine.markPending(expId)
@@ -103,7 +110,9 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
   async function load() {
     if (states) return;
     states = new Map((await store.loadStates()).map((s) => [s.uid, s]));
-    global = { syncAll: false, lastSync: 0, ...(await store.loadGlobal() || {}) };
+    global = { syncAll: true, lastSync: 0, invites: [], dismissedInvites: [], ...(await store.loadGlobal() || {}) };
+    // Sync all became the default: turn it on unless the user switched it off on purpose.
+    if (!global.syncAllChosen) global.syncAll = true;
   }
   const emit = () => { for (const cb of listeners) { try { cb(); } catch (e) { console.error(e); } } };
   async function save(st) { states.set(st.uid, st); await store.saveState(st); emit(); }
@@ -407,6 +416,21 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     }
   }
 
+  // ---------------------------------------------------------------- shared with me
+  async function findInvites() {
+    const found = await rest.list("sharedWithMe and trashed = false and appProperties has { key='mj' and value='sync-folder' }",
+      { fields: "id,name,mimeType,appProperties,ownedByMe,sharedWithMeTime,sharingUser(displayName,emailAddress),owners(displayName,emailAddress)" });
+    const known = new Set([...states.values()].flatMap((st) => [st.folderId, st.uid]));
+    const dismissed = new Set(global.dismissedInvites || []);
+    global.invites = found
+      .filter((f) => f.ownedByMe === false && !f.appProperties?.deleted && !known.has(f.id) && !known.has(f.appProperties?.uid) && !dismissed.has(f.id))
+      .map((f) => ({
+        folderId: f.id, uid: f.appProperties?.uid || "", name: f.name.replace(/ \[[^\]]*\]$/, ""),
+        from: f.sharingUser?.displayName || f.sharingUser?.emailAddress || f.owners?.[0]?.displayName || f.owners?.[0]?.emailAddress || "",
+        at: f.sharedWithMeTime ? Date.parse(f.sharedWithMeTime) : 0,
+      }));
+  }
+
   async function runAll() {
     await load();
     const report = { synced: 0, errors: 0 };
@@ -415,7 +439,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
         if (![...states.values()].some((s) => s.uid === (e.uid ?? e.id))) await save(blank(e.uid ?? e.id, { expId: e.id }));
       }
     }
-    try { await discover(); } catch (e) {
+    try { await discover(); await findInvites(); } catch (e) {
       if (e?.kind === "notFound") { expFolder = null; rest.resetFolders?.(); }
       if (e?.kind === "auth" || e?.kind === "offline") throw e;
       console.error(e);
@@ -484,7 +508,25 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const st = states.get(uid);
       if (st) { st.enabled = false; st.status = "off"; await save(st); }
     },
-    async setSyncAll(on) { await load(); global.syncAll = Boolean(on); await store.saveGlobal(global); emit(); },
+    async setSyncAll(on) { await load(); global.syncAll = Boolean(on); global.syncAllChosen = true; await store.saveGlobal(global); emit(); },
+    async invites() { await load(); return [...(global.invites || [])]; },
+    /** Adds an experiment shared with this account and synchronises it. Returns its state. */
+    async acceptInvite(folderId) {
+      await load();
+      const st = await this.addShared(folderId);
+      global.invites = (global.invites || []).filter((i) => i.folderId !== folderId);
+      await store.saveGlobal(global);
+      await exclusive(async () => { const cur = states.get(st.uid); if (cur) await runOne(cur); });
+      emit();
+      return states.get(st.uid) ?? st;
+    },
+    async dismissInvite(folderId) {
+      await load();
+      global.invites = (global.invites || []).filter((i) => i.folderId !== folderId);
+      global.dismissedInvites = [...new Set([...(global.dismissedInvites || []), folderId])].slice(-200);
+      await store.saveGlobal(global);
+      emit();
+    },
     async getGlobal() { await load(); return { ...global }; },
     async states() { await load(); return [...states.values()]; },
     async state(uid) { await load(); return states.get(uid) ?? null; },

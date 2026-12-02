@@ -5,7 +5,7 @@ import { driveEnabled, restoreFromDrive } from "../drive-ui.js";
 import { BACKUP_EXT, backupBlob, download, readJsonFile, restoreBackup } from "../export.js";
 import { t } from "../i18n.js";
 import { needsReview, overlayThumb } from "../thumbs.js";
-import { syncChip, syncDeleteNote, syncPanelButton } from "../sync-ui.js";
+import { invitesCard, syncChip, syncDeleteNote, syncPanelButton } from "../sync-ui.js";
 import { busy, confirmDialog, fileButton, idle, promptDialog, showError, toast } from "../ui.js";
 
 export async function newExperiment() {
@@ -69,7 +69,7 @@ export async function render(view) {
           h("button", { class: "primary", onclick: newExperiment }, "+ ", t("newExperiment")),
           h("a", { class: "button", href: "#/help" }, t("howItWorks"))));
 
-    view.replaceChildren(head, body);
+    view.replaceChildren(...[head, invitesCard(draw), body].filter(Boolean));
   };
 
   function card(exp, images) {

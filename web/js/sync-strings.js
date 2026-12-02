@@ -15,7 +15,7 @@ export const strings = {
   syncTitle: "Google Drive sync", syncButton: "Sync", syncButtonHint: "Synchronise experiments with Google Drive",
   syncThis: "Synchronise this experiment with Google Drive",
   syncThisHint: "Keeps a copy in MotilityJ/Experiments in your Drive (images once, then only the changes) and brings the changes made on your other computers.",
-  syncAllLabel: "Synchronise all experiments", syncAllHint: "Every experiment of this browser, including new ones, is kept in Drive and on your other computers.",
+  syncAllLabel: "Synchronise all experiments", syncAllHint: "On by default: once Google Drive is connected, every experiment of this browser, including new ones, is kept in Drive and on your other computers, and experiments shared with you are announced. Turn it off to choose experiment by experiment.",
   syncNow: "Sync now", syncNowRunning: "Synchronising with Google Drive…", syncDone: "Synchronised with Google Drive.",
   syncDoneErrors: "Synchronised; {n} experiment(s) had errors.", syncStop: "Stop synchronising",
   syncStopConfirm: "Stop synchronising “{name}” on this device? Nothing is deleted: the copy in Google Drive and on other computers stays.",
@@ -31,6 +31,11 @@ export const strings = {
   syncOpenShared: "Open a shared experiment…", syncOpenSharedHint: "Open an experiment that someone shared with you through Google Drive",
   syncNotConnected: "Connect Google Drive to synchronise.", syncDeleteNote: "It is synchronised with Google Drive: it will also be removed from your other computers (the files stay in Drive).",
   syncErrorLabel: "Error: {msg}",
+
+  // shared with me
+  invitesTitle: "Shared with you ({n})", inviteFrom: "{from} shared “{name}” with you.", inviteNoFrom: "“{name}” was shared with you.",
+  inviteAdd: "Add to my experiments", inviteIgnore: "Ignore", inviteSee: "See it",
+  inviteNeedsLink: "Google has not given MotilityJ access to that experiment yet: open the link of the sharing e-mail.",
 
   // sharing
   shareTitle: "Share", shareLead: "People you add get an e-mail from Google with access to this experiment's folder in Drive, and open it in their MotilityJ with the link below.",
@@ -63,7 +68,7 @@ export const strings = {
 
   // help
   help_sync_title: "Sync between computers (Google Drive)",
-  help_sync_html: `<p>With Google Drive connected, an experiment can be kept <b>synchronised</b> between all your computers and browsers: open it and use <b>☁ Sync</b> (or turn on <b>Synchronise all experiments</b> in the <b>☁ Sync</b> button of the experiments page). Then, on another computer, connect the same Google account and press <b>Sync now</b>: the experiment appears there.</p>
+  help_sync_html: `<p>When you connect Google Drive, <b>all your experiments are synchronised automatically</b> between your computers and browsers: there is nothing to press. On another computer, connect the same Google account and your experiments appear there. To synchronise only some experiments, turn off <b>Synchronise all experiments</b> in the <b>☁ Sync</b> button of the experiments page and use <b>☁ Sync</b> on each experiment.</p>
   <ul>
     <li>Each experiment has a folder in <code>MotilityJ/Experiments</code> of your Drive with <code>experiment.json</code> (metadata, series), one small record per image (results, metadata, notes) and each image and thumbnail once. Editing a result uploads only that image's record.</li>
     <li>Synchronisation runs when you connect, a few seconds after each change, when the connection comes back and every few minutes. Offline changes wait in this browser and are sent later; the status of each experiment shows <i>Synced</i>, <i>Pending</i>, <i>Conflict</i> or <i>Error</i> and the last synchronisation time.</li>
@@ -74,7 +79,7 @@ export const strings = {
   help_sharing_title: "Share experiments with other people",
   help_sharing_html: `<p>A synchronised experiment can be shared from its <b>☁ Sync</b> dialog: type the e-mail address of a colleague and choose <b>Can view</b> or <b>Can edit</b>. Google gives that person access to the experiment's folder and sends them an e-mail; also send them the <b>link</b> shown in the dialog.</p>
   <ul>
-    <li>The recipient opens the link in MotilityJ, connects their Google Drive and chooses the experiment in the Google window (Google only lets MotilityJ open the Drive files that each person chooses). It then appears in their experiments and stays synchronised.</li>
+    <li>When the recipient connects Google Drive in MotilityJ, a notice says that an experiment was shared with them, with <b>Add to my experiments</b>. If Google asks for it, they choose the experiment in the Google window; the link of the e-mail does the same. It then appears in their experiments and stays synchronised.</li>
     <li>People who can edit send their changes back to everyone. People who can view see a <b>Read-only</b> badge: their changes stay on their device and are replaced by the owner's.</li>
     <li>If the owner adds images later, the recipient may be asked to choose the new files once more.</li>
     <li>Remove someone's access from the same dialog (or from Google Drive's own sharing settings).</li>

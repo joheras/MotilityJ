@@ -242,3 +242,56 @@ export async function openShared(folderId = null) {
     return null;
   }
 }
+
+// ------------------------------------------------------------------ shared with me: notices
+const NOTIFIED_KEY = "motilityj.sync.notifiedInvites";
+const notified = () => { try { return new Set(JSON.parse(localStorage.getItem(NOTIFIED_KEY) || "[]")); } catch { return new Set(); } };
+
+/** Adds a shared experiment; when Google has not given access to its files yet, asks for them with the Picker.
+ *  Resolves to the local experiment id, or null. */
+export async function acceptInvite(invite) {
+  try {
+    let st = await engine.acceptInvite(invite.folderId);
+    if (!st?.expId && pickerConfigured()) return await openShared(invite.folderId);
+    if (!st?.expId) { toast(t("inviteNeedsLink"), "error"); return null; }
+    toast(t("openAdded", { name: invite.name }), "ok");
+    return st.expId;
+  } catch (e) { showError(e); return null; }
+}
+
+/** Card for the experiments page: "Ana shared «Swarming panel» with you · Add · Ignore". Updates itself. */
+export function invitesCard(onAdded = null) {
+  if (!syncAvailable()) return null;
+  const card = h("section", { class: "card invites-card", hidden: true, "aria-live": "polite" });
+  const draw = async () => {
+    const list = await engine.invites();
+    card.hidden = !list.length;
+    if (!list.length) { card.replaceChildren(); return; }
+    card.replaceChildren(
+      h("h2", null, "📬 ", t("invitesTitle", { n: list.length })),
+      h("ul", { class: "invite-list" }, list.map((inv) => h("li", null,
+        h("span", { class: "grow" }, inv.from ? t("inviteFrom", { from: inv.from, name: inv.name }) : t("inviteNoFrom", { name: inv.name }),
+          inv.at ? h("span", { class: "muted small" }, " · ", new Date(inv.at).toLocaleDateString()) : null),
+        h("button", { class: "small primary", onclick: async () => { const id = await acceptInvite(inv); if (id) { onAdded?.(); location.hash = `#/e/${id}`; } } }, t("inviteAdd")),
+        h("button", { class: "small ghost", onclick: async () => { await engine.dismissInvite(inv.folderId); } }, t("inviteIgnore"))))));
+  };
+  const off = onSyncChange(() => { if (!card.isConnected && card.dataset.drawn) { off(); return; } card.dataset.drawn = "1"; draw(); });
+  draw();
+  return card;
+}
+
+/** App start: announces once (toast, on any page) each experiment newly shared with this account. */
+export function startInviteNotices() {
+  if (!syncAvailable()) return;
+  onSyncChange(async () => {
+    const seen = notified();
+    const fresh = (await engine.invites()).filter((i) => !seen.has(i.folderId));
+    if (!fresh.length) return;
+    for (const inv of fresh) {
+      seen.add(inv.folderId);
+      toast(h("span", null, inv.from ? t("inviteFrom", { from: inv.from, name: inv.name }) : t("inviteNoFrom", { name: inv.name }), " ",
+        h("a", { href: "#/" }, t("inviteSee"))), "ok", 10_000);
+    }
+    try { localStorage.setItem(NOTIFIED_KEY, JSON.stringify([...seen].slice(-200))); } catch { /* ignore */ }
+  });
+}

@@ -32,6 +32,7 @@ export class FakeDrive {
     for (const m of q.matchAll(new RegExp(`appProperties has \\{ key=${lit} and value=${lit} \\}`, "g")))
       if (f.appProperties?.[unq(m[1])] !== unq(m[2])) return false;
     if (/trashed = false/.test(q) && f.trashed) return false;
+    if (/\bsharedWithMe\b/.test(q) && !f.sharedWithMe) return false;
     if (this.visible && !this.visible(f)) return false;
     return true;
   }

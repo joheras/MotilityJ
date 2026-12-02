@@ -311,6 +311,7 @@ await devA.putExperiment(expA);
 await devA.putSeries({ id: "s1", experimentId: "eA", name: "Plate 1", created: 1 });
 for (const i of [1, 2]) await devA.putImage({ id: `img${i}`, experimentId: "eA", name: `p${i}.jpg`, blob: jpeg(i), thumb: thumbBlob(i), meta: { strain: `S${i}` }, result: { klass: "incomplete", areaPx: 100 * i }, seriesId: i === 1 ? "s1" : null });
 const imgsOf = async (dev) => (await dev.listImages((await dev.listExperiments())[0].id)).sort((a, b) => a.id.localeCompare(b.id));
+const folderOfUid = (uid) => [...fd.files.values()].find((f) => f.appProperties.mj === "sync-folder" && f.appProperties.uid === uid);
 const folderOf = () => [...fd.files.values()].find((f) => f.appProperties.mj === "sync-folder" && f.appProperties.uid === "eA");
 const inFolder = (k) => [...fd.files.values()].filter((f) => f.parents[0] === folderOf()?.id && (!k || f.appProperties.k === k));
 const uploadsSince = (n) => fd.requests.slice(n).filter((q) => q.url.includes("/upload/drive/v3/"));
@@ -479,6 +480,45 @@ await test("sync all: every local experiment is synchronised; disabled ones are 
   await B.syncAll();
   eq((await devB.listExperiments()).map((e) => e.name).sort(), ["Motility day 1 (final)", "Second", "Third"], "B got them");
   await A.setSyncAll(false);
+});
+
+await test("sync all is on by default: a new device brings every experiment without pressing anything", async () => {
+  const devD = memoryStore();
+  const D = createSyncEngine({ rest: drive.rest, store: devD, device: "New PC" });
+  eq((await D.getGlobal()).syncAll, true, "on by default");
+  await D.syncAll();
+  assert((await devD.listExperiments()).some((e) => e.uid === "eA"), "experiment brought from Drive");
+  await devD.putExperiment({ id: "eD", name: "Made on D", created: 3, updated: 3, meta: {} });
+  await D.syncAll();
+  assert(folderOfUid("eD"), "new local experiment pushed automatically");
+  await D.setSyncAll(false);
+  eq((await D.getGlobal()).syncAll, false, "can be switched off");
+  const D2 = createSyncEngine({ rest: drive.rest, store: devD, device: "New PC" });
+  eq((await D2.getGlobal()).syncAll, false, "the user's choice is kept");
+  // leave the shared fake Drive as the next tests expect it
+  const fo = folderOfUid("eD");
+  for (const [id, f] of [...fd.files]) if (f.parents.includes(fo.id)) fd.files.delete(id);
+  fd.files.delete(fo.id);
+});
+
+await test("shared with me: folders shared by someone else are announced, can be added or ignored", async () => {
+  const mk = (id, uid, name) => fd.add({ id, name, mimeType: "application/vnd.google-apps.folder", parents: [], ownedByMe: false, sharedWithMe: true,
+    sharingUser: { displayName: "Ana", emailAddress: "ana@example.org" }, sharedWithMeTime: "2026-12-01T10:00:00Z",
+    appProperties: { mj: "sync-folder", uid } });
+  mk("shared1", "eS1", "Swarming panel [eS1]");
+  mk("shared2", "eS2", "Old test [eS2]");
+  await B.syncAll();
+  const inv = await B.invites();
+  eq(inv.map((i) => [i.folderId, i.name, i.from]), [["shared1", "Swarming panel", "Ana"], ["shared2", "Old test", "Ana"]], "invitations");
+  await B.dismissInvite("shared2");
+  await B.syncAll();
+  eq((await B.invites()).map((i) => i.folderId), ["shared1"], "an ignored one is not announced again");
+  const st = await B.acceptInvite("shared1");
+  eq([st.folderId, st.shared, st.enabled], ["shared1", true, true], "added as a shared experiment");
+  await B.syncAll();
+  eq((await B.invites()).length, 0, "no longer announced once added");
+  await B.forget(st.uid);
+  for (const id of ["shared1", "shared2"]) fd.files.delete(id);
 });
 
 await test("sync: deleting a synced experiment marks it deleted in Drive and removes it from the other device", async () => {

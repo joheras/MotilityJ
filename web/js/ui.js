@@ -19,12 +19,12 @@ export function busy(label, fraction = null, onCancel = null) {
 export function idle() { busyEl?.remove(); busyEl = null; }
 
 // ------------------------------------------------------------------- toast
-export function toast(message, kind = "") {
+export function toast(message, kind = "", ms = null) {
   let box = document.querySelector(".toasts");
   if (!box) { box = h("div", { class: "toasts", role: "status", "aria-live": "polite" }); document.body.append(box); }
   const el = h("div", { class: ["toast", kind] }, message);
   box.append(el);
-  setTimeout(() => el.remove(), kind === "error" ? 7000 : 3500);
+  setTimeout(() => el.remove(), ms ?? (kind === "error" ? 7000 : 3500));
 }
 
 export function showError(e) {
