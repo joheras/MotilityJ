@@ -625,3 +625,32 @@ label.inline-label { display: inline-flex; flex-direction: row; align-items: cen
   .topbar { flex-wrap: wrap; gap: 6px 10px; }
   .topbar-user { flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; font-size: 0.85rem; }
 }
+
+/* --------------------------------------------- Drive sync and sharing (sync-ui.js, pages/open.js) */
+.sync-chip { border-radius: 999px; white-space: nowrap; font-weight: 600; }
+.sync-chip[data-status="synced"] { color: var(--s-fg); border-color: color-mix(in srgb, var(--s-fg) 40%, transparent); }
+.sync-chip[data-status="pending"], .sync-chip[data-status="syncing"] { color: var(--accent); }
+.sync-chip[data-status="conflict"], .sync-chip[data-status="access"] { color: var(--i-fg); background: var(--i-bg); border-color: transparent; }
+.sync-chip[data-status="error"] { color: var(--r-fg); background: var(--r-bg); border-color: transparent; }
+.sync-chip[data-status="off"] { color: var(--muted); }
+.card-actions .sync-chip { border-color: var(--border); }
+.sync-ro { font-weight: 400; }
+.sync-dialog { display: flex; flex-direction: column; gap: 10px; width: min(560px, 100%); }
+.sync-status { margin: 0; }
+.sync-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sync-box h3 { margin: 0; }
+.sync-conflicts { background: color-mix(in srgb, var(--i-bg) 50%, var(--surface)); }
+.sync-conflicts ul, .share-people, .sync-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.share-people li, .sync-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.share-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.share-form > input, .share-form > button { grid-column: 1 / -1; }
+.share-link { display: flex; gap: 6px; }
+.share-link input { flex: 1; min-width: 0; }
+.sync-readonly-note { background: var(--surface-2); border-radius: 8px; padding: 8px 12px; margin: 0; }
+.open-steps { margin: 0 0 12px; padding-left: 1.3em; }
+.open-steps li { margin: 4px 0; }
+.about-static { max-width: 640px; margin: 48px auto; padding: 0 16px; text-align: center; }
+@media (max-width: 560px) {
+  .share-form { grid-template-columns: 1fr; }
+  .card-actions .sync-chip .sync-chip-label { display: none; }
+}

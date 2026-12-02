@@ -56,7 +56,7 @@ export const strings = {
   driveNoticeTitle: "Connect Google Drive",
   driveNoticeHtml: `<p>MotilityJ will ask Google for permission to <b>see, create and change only the files that MotilityJ creates or that you choose</b> in your Google Drive (<code>drive.file</code>). It cannot read your other files.</p>
   <p>It is used for backups, phone captures, synchronising experiments between your computers and sharing experiments with the people you choose. Your browser talks to Google directly: there is no MotilityJ server.</p>`,
-  driveNoticeContinue: "Continue to Google",
+  driveNoticeContinue: "Continue to Google", driveNoticeCancelled: "Google Drive was not connected.",
   aboutTitle: "About MotilityJ",
   aboutHtml: `<p><b>MotilityJ</b> is a free, open-source research tool that classifies bacterial motility in photos of Petri dishes (complete / incomplete migration) and measures the growth area. It runs in your browser; your images stay on your device unless you connect your own Google Drive to back up, synchronise or share experiments.</p>`,
 

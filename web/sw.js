@@ -2,7 +2,7 @@
 // fills in the list of app files and a version hash of their content: run it after changing any file.
 // It precaches the whole app so that it starts and analyses images offline. Each version has its own
 // cache; a new version waits until the page asks it to take over ("Reload" in the app).
-const VERSION = "937019a3c3d0";
+const VERSION = "a2d3ac63b53c";
 const FILES = [
  "css/styles.css",
  "icons/apple-touch-icon.png",
@@ -61,6 +61,7 @@ const FILES = [
  "js/pages/help.js",
  "js/pages/inbox.js",
  "js/pages/isolates.js",
+ "js/pages/open.js",
  "js/pages/review.js",
  "js/pages/series.js",
  "js/pages/settings.js",
@@ -70,6 +71,7 @@ const FILES = [
  "js/phenotype.js",
  "js/phenotype.test.html",
  "js/phenotype.test.js",
+ "js/picker.js",
  "js/pwa.js",
  "js/quality-ui.js",
  "js/quality.js",
@@ -84,12 +86,17 @@ const FILES = [
  "js/stats.test-data.js",
  "js/stats.test.html",
  "js/stats.test.js",
+ "js/sync-app.js",
+ "js/sync-strings.js",
+ "js/sync-ui.js",
+ "js/sync.js",
  "js/thumbs.js",
  "js/tiff.js",
  "js/ui.js",
  "js/xlsx.js",
  "manifest.webmanifest",
- "privacy.html"
+ "privacy.html",
+ "terms.html"
 ];
 const CACHE = `motilityj-${VERSION}`;
 const scope = new URL(self.registration.scope);

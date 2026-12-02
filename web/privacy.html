@@ -24,11 +24,11 @@
 </head>
 <body>
 <main>
-  <nav><a href="./">← MotilityJ</a><a href="#en">English</a><a href="#es">Español</a></nav>
+  <nav><a href="./">← MotilityJ</a><a href="#en">English</a><a href="#es">Español</a><a href="terms.html">Terms of use / Términos de uso</a></nav>
 
   <article id="en" lang="en">
     <h1>Privacy policy</h1>
-    <p class="muted">MotilityJ web version (https://joheras.github.io/MotilityJ/) · Last updated 20 November 2026</p>
+    <p class="muted">MotilityJ web version (https://joheras.github.io/MotilityJ/) · Last updated 2 December 2026</p>
 
     <p>MotilityJ is a free, open-source tool to measure bacterial motility on photos of Petri dishes. The web version
       runs entirely in your browser. This page explains what happens to your data. The source code is public at
@@ -44,19 +44,30 @@
       <li>The optional <b>AI outline</b> tool (Segment Anything) downloads its model files once from
         <code>cdn.jsdelivr.net</code> and <code>huggingface.co</code> and keeps them in your browser. Those servers see
         the request (e.g. your IP address), but no image or result is sent: the model runs on your device.</li>
+      <li>The <b>Deep-Motility</b> analyzer (the default) downloads its model files once from this site and its
+        runtime from <code>cdn.jsdelivr.net</code>, and keeps them in your browser. Again, the images are analysed on
+        your device and are never uploaded.</li>
     </ul>
 
     <h2>Google Drive (optional)</h2>
     <p>If you click <b>Connect Google Drive</b>, the app loads Google's sign-in library from
       <code>accounts.google.com</code> and asks Google for access with the permission
       <code>https://www.googleapis.com/auth/drive.file</code> only. With it, MotilityJ can see, create and change
-      only the files that it has created itself in your Drive; it cannot read your other files.</p>
+      only the files that it has created itself in your Drive or that you choose in Google's own file picker; it
+      cannot read your other files.</p>
     <ul>
-      <li><b>What is stored:</b> the backups you save (experiments, plate images and results) and the photos you send
-        from your phone with the strain, sample and notes you type. Everything is stored in the folder
-        <i>MotilityJ</i> of <b>your own</b> Google Drive, and nowhere else.</li>
-      <li><b>How it is used:</b> only to provide the features you use: saving and loading backups, and moving photos
-        from your phone to your computer. Your browser talks to Google directly; no one else receives the data.</li>
+      <li><b>What is stored:</b> the backups you save (experiments, plate images and results), the photos you send
+        from your phone with the strain, sample and notes you type, and the experiments you choose to synchronise
+        (their images, results, metadata and series). Everything is stored in the folder <i>MotilityJ</i> of
+        <b>your own</b> Google Drive, and nowhere else.</li>
+      <li><b>How it is used:</b> only to provide the features you use: saving and loading backups, moving photos from
+        your phone to your computer, keeping experiments synchronised between your computers, and sharing them with
+        the people you choose. Your browser talks to Google directly; there is no MotilityJ server.</li>
+      <li><b>Sharing experiments:</b> when you share an experiment, Google gives the e-mail addresses you type access
+        (view or edit) to that experiment's folder in your Drive and sends them a notification. Those people can then
+        see the images and results of that experiment. You can remove their access at any time from the app or from
+        Google Drive. To open an experiment shared with you, the app shows Google's file picker (loaded from
+        <code>apis.google.com</code>) so that you choose it; only what you choose becomes accessible to the app.</li>
       <li><b>Account data:</b> the app reads the e-mail address of the Google account only to show which account is
         connected. It is not stored or sent anywhere.</li>
       <li><b>Tokens:</b> the access token given by Google is kept in memory only while the page is open and expires
@@ -66,9 +77,10 @@
         models. MotilityJ's use of information received from Google APIs adheres to the
         <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
         Policy</a>, including the Limited Use requirements.</li>
-      <li><b>Removing access:</b> click <b>Disconnect</b> in the app, or remove MotilityJ at
+      <li><b>Removing access and deleting data:</b> click <b>Disconnect</b> in the app, or remove MotilityJ at
         <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. The files in your
-        Drive stay there until you delete them.</li>
+        Drive stay there until you delete them (delete the <i>MotilityJ</i> folder to remove everything). The data in
+        your browser is deleted from <i>Settings → Storage</i> or by clearing the site data.</li>
     </ul>
 
     <h2>Changes and contact</h2>
@@ -78,7 +90,7 @@
 
   <article id="es" lang="es">
     <h1>Política de privacidad</h1>
-    <p class="muted">Versión web de MotilityJ (https://joheras.github.io/MotilityJ/) · Última actualización: 20 de noviembre de 2026</p>
+    <p class="muted">Versión web de MotilityJ (https://joheras.github.io/MotilityJ/) · Última actualización: 2 de diciembre de 2026</p>
 
     <p>MotilityJ es una herramienta libre y de código abierto para medir la motilidad bacteriana en fotos de placas
       de Petri. La versión web funciona por completo en tu navegador. Esta página explica qué ocurre con tus datos.
@@ -95,19 +107,31 @@
         desde <code>cdn.jsdelivr.net</code> y <code>huggingface.co</code> y los guarda en tu navegador. Esos servidores
         ven la petición (p. ej. tu dirección IP), pero no se envía ninguna imagen ni resultado: el modelo se ejecuta en
         tu dispositivo.</li>
+      <li>El analizador <b>Deep-Motility</b> (el predeterminado) descarga una vez sus modelos desde este sitio y su motor
+        desde <code>cdn.jsdelivr.net</code>, y los guarda en tu navegador. Tampoco aquí se sube ninguna imagen: el
+        análisis se hace en tu dispositivo.</li>
     </ul>
 
     <h2>Google Drive (opcional)</h2>
     <p>Si pulsas <b>Conectar Google Drive</b>, la aplicación carga la biblioteca de inicio de sesión de Google desde
       <code>accounts.google.com</code> y pide a Google acceso sólo con el permiso
       <code>https://www.googleapis.com/auth/drive.file</code>. Con él, MotilityJ sólo puede ver, crear y modificar
-      los archivos que ella misma ha creado en tu Drive; no puede leer el resto de tus archivos.</p>
+      los archivos que ella misma ha creado en tu Drive o que tú eliges en el selector de archivos de Google; no
+      puede leer el resto de tus archivos.</p>
     <ul>
-      <li><b>Qué se guarda:</b> las copias de seguridad que guardes (experimentos, imágenes de placas y resultados)
-        y las fotos que envíes desde el móvil con la cepa, muestra y notas que escribas. Todo se guarda en la
-        carpeta <i>MotilityJ</i> de <b>tu propio</b> Google Drive, y en ningún otro sitio.</li>
-      <li><b>Para qué se usa:</b> sólo para las funciones que uses: guardar y cargar copias, y pasar fotos del móvil
-        al ordenador. Tu navegador habla directamente con Google; nadie más recibe los datos.</li>
+      <li><b>Qué se guarda:</b> las copias de seguridad que guardes (experimentos, imágenes de placas y resultados),
+        las fotos que envíes desde el móvil con la cepa, muestra y notas que escribas, y los experimentos que decidas
+        sincronizar (sus imágenes, resultados, metadatos y series). Todo se guarda en la carpeta <i>MotilityJ</i> de
+        <b>tu propio</b> Google Drive, y en ningún otro sitio.</li>
+      <li><b>Para qué se usa:</b> sólo para las funciones que uses: guardar y cargar copias, pasar fotos del móvil al
+        ordenador, mantener los experimentos sincronizados entre tus ordenadores y compartirlos con quien elijas. Tu
+        navegador habla directamente con Google; no hay ningún servidor de MotilityJ.</li>
+      <li><b>Compartir experimentos:</b> al compartir un experimento, Google da a los correos que escribas acceso
+        (lectura o edición) a la carpeta de ese experimento en tu Drive y les envía un aviso. Esas personas podrán ver
+        las imágenes y resultados de ese experimento. Puedes retirarles el acceso cuando quieras desde la aplicación o
+        desde Google Drive. Para abrir un experimento compartido contigo, la aplicación muestra el selector de
+        archivos de Google (cargado desde <code>apis.google.com</code>) para que lo elijas; sólo lo que eliges queda
+        accesible para la aplicación.</li>
       <li><b>Datos de la cuenta:</b> la aplicación lee el correo de la cuenta de Google sólo para mostrar qué cuenta
         está conectada. No se guarda ni se envía a ningún sitio.</li>
       <li><b>Tokens:</b> el token de acceso que da Google se guarda sólo en memoria mientras la página está abierta
@@ -117,9 +141,10 @@
         modelos. El uso por MotilityJ de la información recibida de las API de Google cumple la
         <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
         Policy</a>, incluidos los requisitos de uso limitado (Limited Use).</li>
-      <li><b>Retirar el acceso:</b> pulsa <b>Desconectar</b> en la aplicación, o elimina MotilityJ en
+      <li><b>Retirar el acceso y borrar los datos:</b> pulsa <b>Desconectar</b> en la aplicación, o elimina MotilityJ en
         <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Los archivos de tu
-        Drive siguen allí hasta que los borres.</li>
+        Drive siguen allí hasta que los borres (borra la carpeta <i>MotilityJ</i> para eliminarlo todo). Los datos de
+        tu navegador se borran en <i>Ajustes → Almacenamiento</i> o borrando los datos del sitio.</li>
     </ul>
 
     <h2>Cambios y contacto</h2>

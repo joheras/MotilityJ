@@ -5,6 +5,7 @@ import { driveEnabled, restoreFromDrive } from "../drive-ui.js";
 import { BACKUP_EXT, backupBlob, download, readJsonFile, restoreBackup } from "../export.js";
 import { t } from "../i18n.js";
 import { needsReview, overlayThumb } from "../thumbs.js";
+import { syncChip, syncDeleteNote, syncPanelButton } from "../sync-ui.js";
 import { busy, confirmDialog, fileButton, idle, promptDialog, showError, toast } from "../ui.js";
 
 export async function newExperiment() {
@@ -24,7 +25,8 @@ export async function renameExperiment(exp) {
 }
 
 export async function deleteExperimentAsk(exp, count) {
-  const ok = await confirmDialog(t("deleteExperimentConfirm", { name: exp.name, n: count }), { ok: t("delete"), danger: true, title: t("deleteExperiment") });
+  const note = await syncDeleteNote(exp); // synchronised: it also goes away on the other computers
+  const ok = await confirmDialog(`${t("deleteExperimentConfirm", { name: exp.name, n: count })}${note ? ` ${note}` : ""}`, { ok: t("delete"), danger: true, title: t("deleteExperiment") });
   if (ok) await db.deleteExperiment(exp.id);
   return ok;
 }
@@ -55,7 +57,8 @@ export async function render(view) {
         experiments.length ? h("a", { class: "button", href: "#/isolates", title: t("isoAllHint") }, t("isoAllTitle")) : null,
         experiments.length ? h("button", { onclick: () => backupAll(experiments), title: t("backupAllHint") }, t("backupAll")) : null,
         restoreFile,
-        driveEnabled() ? h("button", { onclick: async () => { const n = await restoreFromDrive(); if (n) { toast(t("restored", { n }), "ok"); await draw(); } } }, t("driveRestore")) : null));
+        driveEnabled() ? h("button", { onclick: async () => { const n = await restoreFromDrive(); if (n) { toast(t("restored", { n }), "ok"); await draw(); } } }, t("driveRestore")) : null,
+        syncPanelButton(draw)));
 
     const body = experiments.length
       ? h("div", { class: "cards" }, withImages.map(({ exp, images }) => card(exp, images)))
@@ -83,6 +86,7 @@ export async function render(view) {
       h("div", { class: "section-head" },
         h("h2", { class: "clamp" }, exp.name),
         h("div", { class: "card-actions" },
+          syncChip(exp, { compact: true, onChange: draw }),
           h("button", { class: "small ghost", title: t("rename"), "aria-label": t("rename"), onclick: stop(() => renameExperiment(exp)) }, "✎"),
           h("button", { class: "small ghost danger", title: t("delete"), "aria-label": t("delete"), onclick: stop(() => deleteExperimentAsk(exp, images.length)) }, "🗑"))),
       h("div", { class: "card-thumbs" }, thumbs.length ? thumbs : h("div", { class: "img-placeholder" })),

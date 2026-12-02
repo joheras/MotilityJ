@@ -85,7 +85,7 @@ export async function syncNow({ quiet = false } = {}) {
   clearTimeout(timer);
   if (!drive.isConnected()) {
     if (quiet) return null;
-    await drive.connect();
+    await (await import("./drive-ui.js")).connectDrive();
   }
   lastError = null;
   emit();

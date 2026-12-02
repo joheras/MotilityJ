@@ -2,6 +2,7 @@
 // Drive is configured. Pieces: syncChip(exp) (status badge on cards and on the experiment page; opens the
 // experiment's sync dialog), syncPanelButton() (experiments page: sync all, sync now, open shared experiment),
 // readOnlyNote(exp) (experiment page) and syncDeleteNote(exp) (extra text for the delete confirmation).
+import { connectDrive } from "./drive-ui.js";
 import * as drive from "./drive.js";
 import { h } from "./dom.js";
 import { t } from "./i18n.js";
@@ -30,9 +31,9 @@ export function syncChip(exp, { onChange = null, compact = false } = {}) {
     const s = statusOf(st);
     el.dataset.status = s;
     const ro = st?.enabled && st.role === "reader";
-    el.replaceChildren(h("span", { "aria-hidden": "true" }, ICON[s] || "☁"),
+    el.replaceChildren(...[h("span", { "aria-hidden": "true" }, ICON[s] || "☁"), // (replaceChildren would print null)
       compact && s === "off" ? null : h("span", { class: "sync-chip-label" }, " ", t(`syncShort_${s}`)),
-      ro ? h("span", { class: "sync-ro" }, " · ", t("syncReadOnly")) : null);
+      ro ? h("span", { class: "sync-ro" }, " · ", t("syncReadOnly")) : null].filter(Boolean));
     el.title = [t(`sync_${s}`), st?.lastSync ? when(st.lastSync) : "", st?.error && s === "error" ? st.error : "", ro ? t("syncReadOnlyHint") : ""].filter(Boolean).join("\n");
     el.setAttribute("aria-label", `${t("syncTitle")}: ${t(`sync_${s}`)}`);
   };
@@ -191,7 +192,7 @@ export function syncPanel() {
       const all = h("input", { type: "checkbox", checked: g.syncAll, onchange: async () => { await engine.setSyncAll(all.checked); if (all.checked) runSync(); } });
       const err = lastSyncError();
       const names = new Map((await import("./db.js").then((db) => db.listExperiments())).map((e) => [e.id, e.name]));
-      body.replaceChildren(
+      body.replaceChildren(...[
         h("h2", null, t("syncTitle")),
         drive.isConnected() ? null : h("p", { class: "warn small" }, t("syncNotConnected")),
         h("label", { class: "check" }, all, h("span", null, t("syncAllLabel"))),
@@ -205,7 +206,7 @@ export function syncPanel() {
         h("div", { class: "actions dialog-actions" },
           pickerConfigured() ? h("button", { type: "button", title: t("syncOpenSharedHint"), onclick: () => { off?.(); close(null); openShared(); } }, t("syncOpenShared")) : null,
           h("button", { type: "button", disabled: isSyncing(), onclick: () => runSync() }, "⟳ ", t("syncNow")),
-          h("button", { type: "button", class: "primary", onclick: () => { off?.(); close(null); } }, t("ok"))));
+          h("button", { type: "button", class: "primary", onclick: () => { off?.(); close(null); } }, t("ok")))].filter(Boolean));
     };
     off = onSyncChange(() => { if (body.isConnected) draw(); });
     draw();
@@ -217,7 +218,7 @@ export function syncPanel() {
  *  Resolves to the local experiment id, or null. */
 export async function openShared(folderId = null) {
   try {
-    if (!drive.isConnected()) await drive.connect();
+    if (!drive.isConnected()) await connectDrive();
     const picked = await pickFolder({ folderId, title: t("openTitle") });
     if (!picked?.length) return null;
     let st = await engine.addShared(picked[0].id);

@@ -5,7 +5,32 @@ import * as drive from "./drive.js";
 import { h } from "./dom.js";
 import { makeBackup, restoreBackup } from "./export.js";
 import { t } from "./i18n.js";
-import { busy, chooseDialog, idle, showError, toast } from "./ui.js";
+import { busy, chooseDialog, idle, modal, showError, toast } from "./ui.js";
+
+// --------------------------------------------------------------- consent notice
+const NOTICE_KEY = "motilityj-drive-notice";
+/** Before the first connection on this device: what MotilityJ will do with Google Drive, with the privacy policy
+ *  and terms (Google's OAuth policy asks for this disclosure before the consent screen). False if cancelled. */
+async function driveNotice() {
+  try { if (localStorage.getItem(NOTICE_KEY)) return true; } catch { /* storage blocked: show it */ }
+  const ok = await modal((close) => h("div", null,
+    h("h2", null, t("driveNoticeTitle")),
+    h("div", { html: t("driveNoticeHtml") }),
+    h("p", { class: "small" }, h("a", { href: "privacy.html", target: "_blank", rel: "noopener" }, t("legalPrivacy")), " · ",
+      h("a", { href: "terms.html", target: "_blank", rel: "noopener" }, t("legalTerms"))),
+    h("div", { class: "actions dialog-actions" },
+      h("button", { type: "button", onclick: () => close(false) }, t("cancel")),
+      h("button", { type: "button", class: "primary", autofocus: true, onclick: () => close(true) }, t("driveNoticeContinue")))));
+  if (ok) { try { localStorage.setItem(NOTICE_KEY, "1"); } catch { /* ignore */ } }
+  return Boolean(ok);
+}
+
+/** Connects Google Drive, showing the notice first on a new device. Every "Connect" of the app goes through here. */
+export async function connectDrive() {
+  if (drive.isConnected?.()) return;
+  if (!(await driveNotice())) throw new drive.DriveError("auth", t("driveNoticeCancelled"));
+  await call("connect");
+}
 
 export function driveEnabled() {
   try { return typeof drive.isConfigured === "function" && drive.isConfigured(); } catch { return false; }
@@ -29,7 +54,7 @@ export function driveStatusButton() {
   };
   async function connect() {
     if (button.dataset.status === "connected") { toast(t("drive_connected"), "ok"); return; }
-    try { await call("connect"); } catch (e) { showError(e); }
+    try { await connectDrive(); } catch (e) { if (e?.message !== t("driveNoticeCancelled")) showError(e); }
   }
   let connected = false;
   try { connected = drive.isConnected?.(); } catch { /* ignore */ }
@@ -39,7 +64,7 @@ export function driveStatusButton() {
 }
 
 async function ensureConnected() {
-  if (!drive.isConnected?.()) await call("connect");
+  if (!drive.isConnected?.()) await connectDrive();
 }
 
 export async function saveExperimentToDrive(exp) {

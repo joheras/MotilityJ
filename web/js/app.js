@@ -4,6 +4,7 @@ import { h } from "./dom.js";
 import { driveEnabled, driveStatusButton } from "./drive-ui.js";
 import { t } from "./i18n.js";
 import { applyUpdate, canInstall, onPwaChange, promptInstall, registerServiceWorker, updateAvailable } from "./pwa.js";
+import { startSync } from "./sync-app.js";
 import { showError } from "./ui.js";
 import * as capturePage from "./pages/capture.js";
 import * as experimentPage from "./pages/experiment.js";
@@ -11,6 +12,7 @@ import * as experimentsPage from "./pages/experiments.js";
 import * as helpPage from "./pages/help.js";
 import * as inboxPage from "./pages/inbox.js";
 import * as isolatesPage from "./pages/isolates.js";
+import * as openPage from "./pages/open.js";
 import * as reviewPage from "./pages/review.js";
 import * as seriesPage from "./pages/series.js";
 import * as settingsPage from "./pages/settings.js";
@@ -24,6 +26,7 @@ const ROUTES = [
   [/^\/inbox(?:\/([^/]+))?\/?$/, inboxPage, (m) => ({ expId: m[1] })],
   [/^\/e\/([^/]+)\/isolates\/?$/, isolatesPage, (m) => ({ expId: m[1] })],
   [/^\/isolates\/?$/, isolatesPage, () => ({})],
+  [/^\/open(?:\/([^/]+))?\/?$/, openPage, (m) => ({ folderId: m[1] })],
   [/^\/settings\/?$/, settingsPage, () => ({})],
   [/^\/help(?:\/([\w-]+))?\/?$/, helpPage, (m) => ({ section: m[1] })],
 ];
@@ -90,7 +93,8 @@ async function boot() {
   const view = h("div", { class: "view" });
   main.append(view);
   const footer = h("footer", { class: "footer muted small" }, "MotilityJ · ", h("a", { href: "#/help" }, t("help")), " · ",
-    h("a", { href: "#/help/privacy" }, t("privacy")), " · ", h("a", { href: "https://github.com/joheras/MotilityJ", target: "_blank", rel: "noreferrer" }, t("sourceCode")));
+    h("a", { href: "privacy.html" }, t("legalPrivacy")), " · ", h("a", { href: "terms.html" }, t("legalTerms")), " · ",
+    h("a", { href: "https://github.com/joheras/MotilityJ", target: "_blank", rel: "noreferrer" }, t("sourceCode")));
   document.getElementById("app").replaceChildren(bar, banner, main, footer);
   try {
     ctx.settings = await db.getSettings();
@@ -98,6 +102,7 @@ async function boot() {
     view.replaceChildren(h("div", { class: "center" }, h("p", { class: "error" }, t("storageUnavailable"), " ", e.message || "")));
     return;
   }
+  startSync(); // Drive synchronisation triggers (nothing runs unless Drive is configured and connected)
   window.addEventListener("hashchange", () => route(view, links));
   await route(view, links);
 }
