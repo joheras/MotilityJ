@@ -7,7 +7,7 @@ import { analyseImages } from "../analyze.js";
 import * as db from "../db.js";
 import * as drive from "../drive.js";
 import { h } from "../dom.js";
-import { driveEnabled } from "../drive-ui.js";
+import { connectDrive, driveEnabled } from "../drive-ui.js";
 import { readCaptureTime } from "../exif.js";
 import { t } from "../i18n.js";
 import { importFile, isImageFile } from "../images.js";
@@ -276,7 +276,7 @@ export async function render(view) {
       status !== "connected" ? h("div", { class: "card capture-connect" },
         h("p", null, status === "expired" ? t("captureExpiredDrive") : t("captureConnectDrive"),
           waiting ? ` ${t("captureQueue")}: ${waiting}.` : ""),
-        h("button", { class: "primary", onclick: async () => { try { await drive.connect(); } catch (e) { showError(e); } } },
+        h("button", { class: "primary", onclick: async () => { try { await connectDrive(); } catch (e) { showError(e); } } },
           status === "expired" ? t("captureReconnect") : t("captureConnect"))) : null].filter(Boolean));
   }
 

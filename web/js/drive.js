@@ -24,6 +24,8 @@
 // export async function removeQueuedCapture(id): Promise<void>
 // export function onQueueChange(cb: () => void): () => void
 // export class DriveError extends Error { kind: "auth"|"offline"|"quota"|"rateLimit"|"notFound"|"permission"|"config"|"other" }
+// export function getAccessToken(): string               // token for the Google Picker (js/picker.js)
+// export const rest                                      // low-level Drive v3 helpers for js/sync.js (see below)
 // export function _setTestHooks(hooks)                   // tests only: { clientId, fetch, gis, isOnline, sleep, dbName, device }
 //
 // Notes for the UI:
@@ -247,11 +249,11 @@ async function errorOf(res) {
 /** Escapes a value as a Drive query string literal. */
 const quote = (s) => `'${String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
-async function list(q, orderBy = "modifiedTime desc") {
+async function list(q, orderBy = "modifiedTime desc", fields = FILE_FIELDS) {
   const files = [];
   let pageToken;
   do {
-    const params = new URLSearchParams({ q, orderBy, pageSize: "200", spaces: "drive", fields: `nextPageToken,files(${FILE_FIELDS})` });
+    const params = new URLSearchParams({ q, orderBy, pageSize: "200", spaces: "drive", fields: `nextPageToken,files(${fields})` });
     if (pageToken) params.set("pageToken", pageToken);
     const r = await getJson(`${API}/files?${params}`);
     files.push(...(r.files || []));
@@ -260,7 +262,7 @@ async function list(q, orderBy = "modifiedTime desc") {
   return files;
 }
 
-const getFile = (id) => getJson(`${API}/files/${encodeURIComponent(id)}?fields=${FILE_FIELDS}`);
+const getFile = (id, fields = FILE_FIELDS) => getJson(`${API}/files/${encodeURIComponent(id)}?fields=${encodeURIComponent(fields)}`);
 
 /** Creates (no id) or replaces the content of (id) a file: multipart, or resumable for large bodies. */
 async function upload(id, meta, body) {
@@ -331,6 +333,45 @@ async function withFolders(fn) {
     return fn(await ensureFolders());
   }
 }
+
+// ------------------------------------------------------------------ low-level access (js/sync.js, js/picker.js)
+
+/** The access token of the session (for the Google Picker); throws a DriveError "auth" when not connected. */
+export function getAccessToken() { return getToken(); }
+
+const fileUrl = (id, tail = "") => `${API}/files/${encodeURIComponent(id)}${tail}`;
+
+/** Thin Drive v3 helpers used by the synchronisation engine. Errors are DriveErrors, as everywhere here. */
+export const rest = {
+  FOLDER_MIME,
+  quote,
+  safeName: (s) => safeName(s),
+  deviceName: () => deviceName(),
+  list: (q, { orderBy = "createdTime", fields = FILE_FIELDS } = {}) => list(q, orderBy, fields),
+  getFile: (id, fields) => getFile(id, fields),
+  download: (id) => downloadFile(id),
+  upload: (id, meta, body) => upload(id, meta, body),
+  createFolder: (name, parent, appProperties) => createFolder(name, parent, appProperties),
+  folder: (name, parent, appProperties) => folder(name, parent, appProperties),
+  /** Updates metadata only (name, appProperties, trashed). */
+  patch: (id, meta) => getJson(`${fileUrl(id)}?fields=${FILE_FIELDS}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(meta),
+  }),
+  remove: async (id) => { await request(fileUrl(id), { method: "DELETE" }); },
+  /** MotilityJ/ in My Drive (created on first use). */
+  root: () => ensureFolders().then((f) => f.root),
+  resetFolders: () => { folders = null; },
+  /** permissions.create: perm = { type: "user", role: "reader" | "writer", emailAddress }. */
+  createPermission: (id, perm, { sendNotificationEmail = true, emailMessage = "" } = {}) => {
+    const params = new URLSearchParams({ sendNotificationEmail: String(sendNotificationEmail), fields: "id,type,role,emailAddress,displayName" });
+    if (emailMessage && sendNotificationEmail) params.set("emailMessage", emailMessage);
+    return getJson(`${fileUrl(id, "/permissions")}?${params}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(perm),
+    });
+  },
+  listPermissions: async (id) => (await getJson(`${fileUrl(id, "/permissions")}?fields=${encodeURIComponent("permissions(id,type,role,emailAddress,displayName)")}`)).permissions || [],
+  deletePermission: async (id, permissionId) => { await request(fileUrl(id, `/permissions/${encodeURIComponent(permissionId)}`), { method: "DELETE" }); },
+};
 
 // ------------------------------------------------------------------ backups
 

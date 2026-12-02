@@ -6,7 +6,7 @@ import { analyseImages } from "../analyze.js";
 import * as db from "../db.js";
 import * as drive from "../drive.js";
 import { h } from "../dom.js";
-import { driveEnabled } from "../drive-ui.js";
+import { connectDrive, driveEnabled } from "../drive-ui.js";
 import { t } from "../i18n.js";
 import { importFile, isImageFile } from "../images.js";
 import { IMAGE_FIELDS, parseValue } from "../metadata.js";
@@ -165,7 +165,7 @@ export async function render(view, { expId }) {
     let content;
     if (!connected) {
       content = h("div", { class: "card" }, h("p", null, status === "expired" ? t("captureExpiredDrive") : t("inboxConnect")),
-        h("button", { class: "primary", onclick: async () => { try { await drive.connect(); } catch (e) { showError(e); } } },
+        h("button", { class: "primary", onclick: async () => { try { await connectDrive(); } catch (e) { showError(e); } } },
           status === "expired" ? t("captureReconnect") : t("captureConnect")));
     } else if (list === null) {
       content = h("p", { class: "muted" }, t("inboxReading"));

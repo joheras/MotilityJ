@@ -9,6 +9,7 @@
 La versión web de MotilityJ puede usar, de forma opcional, el Google Drive **propio** de cada usuario para:
 
 * guardar copias de seguridad de los experimentos y cargarlas en otro ordenador;
+* mantener experimentos sincronizados entre ordenadores y compartirlos con otras personas;
 * enviar fotos de placas tomadas con el móvil a `MotilityJ/Inbox` y analizarlas después en un ordenador.
 
 Mientras `GOOGLE_CLIENT_ID` en `web/js/config.js` esté vacío, Drive está **totalmente desactivado**: la interfaz
@@ -84,6 +85,44 @@ oculta los botones y no se carga ningún script de Google.
    * nombre de la app coherente con la página principal y, opcionalmente, un logotipo (si se sube un logotipo,
      la verificación es obligatoria y tarda unos días).
 
+### Sincronizar y compartir experimentos
+
+* **Sincronizar** (☁ en cada experimento o *Sincronizar todos*): cada experimento tiene una carpeta
+  `MotilityJ/Experiments/<nombre> [<uid>]/` con `experiment.json`, un registro pequeño por imagen y cada imagen y
+  miniatura una sola vez. Gana la edición más reciente; la otra versión se guarda y se puede recuperar. Motor:
+  `web/js/sync.js` (probado con dos dispositivos simulados en `drive.mock-test.html`).
+* **Compartir**: el propietario comparte la carpeta del experimento por correo (lector o editor, `permissions.create`).
+  Con `drive.file`, el destinatario sólo puede abrirla eligiéndola en el **Google Picker**, que necesita una
+  **clave de API** y el **número de proyecto** (ver abajo). Sin ellos, compartir sigue funcionando pero la otra
+  persona no puede abrir el experimento en MotilityJ.
+
+### Google Picker (para abrir experimentos compartidos)
+
+1. *APIs y servicios → Biblioteca* → **Google Picker API** → *Habilitar*.
+2. *Credenciales → Crear credenciales → Clave de API*. Edítala:
+   * *Restricciones de aplicaciones*: **Sitios web (referentes HTTP)**: `https://joheras.github.io/*` y
+     `http://localhost:8090/*`.
+   * *Restricciones de API*: sólo **Google Picker API**.
+3. Pega la clave y el **número de proyecto** (*Configuración del proyecto*; es el número del principio del ID de
+   cliente) en `web/js/config.js`:
+   ```js
+   export const PICKER_API_KEY = "AIza…";
+   export const GOOGLE_APP_ID = "335592551980";
+   ```
+   Ambos son públicos (viajan al navegador); la protección está en las restricciones de la clave.
+
+### Lista para publicar la app (salir de *Prueba*)
+
+1. Pantalla de consentimiento → *Branding*: página principal `https://joheras.github.io/MotilityJ/`, política de
+   privacidad `https://joheras.github.io/MotilityJ/privacy.html`, **condiciones del servicio**
+   `https://joheras.github.io/MotilityJ/terms.html`, dominio autorizado `joheras.github.io`, correo de asistencia.
+2. La página principal ya describe la app y enlaza la privacidad y los términos sin necesidad de JavaScript
+   (texto estático de `index.html`), y la app muestra un aviso con esos enlaces antes de la primera conexión.
+3. Verifica el dominio en [Google Search Console](https://search.google.com/search-console) con una cuenta
+   propietaria del proyecto (para `joheras.github.io`, el propietario de la cuenta de GitHub).
+4. *Audience → Publish app*. `drive.file` es un permiso no sensible: no hay verificación de permisos ni auditoría
+   de seguridad, sólo la **verificación de marca** (unos días si se sube un logotipo).
+
 ### Probar en local
 
 ```bash
@@ -109,6 +148,7 @@ autorizados). Las pruebas automáticas, que no hablan con Google, están en
 The web version of MotilityJ can optionally use each user's **own** Google Drive to:
 
 * back up experiments and load them on another computer;
+* keep experiments synchronised between computers and share them with other people;
 * send photos of plates taken with a phone to `MotilityJ/Inbox` and analyse them later on a computer.
 
 While `GOOGLE_CLIENT_ID` in `web/js/config.js` is empty, Drive is **completely disabled**: the UI hides it and no
@@ -182,6 +222,44 @@ Google script is loaded.
      [Google Search Console](https://search.google.com/search-console) by a project owner;
    * an app name consistent with the home page and, optionally, a logo (uploading a logo makes verification
      mandatory and takes a few days).
+
+### Synchronising and sharing experiments
+
+* **Sync** (☁ on each experiment, or *Synchronise all*): each experiment has a folder
+  `MotilityJ/Experiments/<name> [<uid>]/` with `experiment.json`, one small record per image and each image and
+  thumbnail once. The most recent edit wins; the other version is kept and can be restored. Engine:
+  `web/js/sync.js` (tested with two simulated devices in `drive.mock-test.html`).
+* **Sharing**: the owner shares the experiment folder by e-mail (reader or writer, `permissions.create`). With
+  `drive.file`, the recipient can only open it by choosing it in the **Google Picker**, which needs an **API key**
+  and the **project number** (below). Without them, sharing still works but the recipient cannot open the
+  experiment in MotilityJ.
+
+### Google Picker (to open shared experiments)
+
+1. *APIs & Services → Library* → **Google Picker API** → *Enable*.
+2. *Credentials → Create credentials → API key*. Edit it:
+   * *Application restrictions*: **Websites (HTTP referrers)**: `https://joheras.github.io/*` and
+     `http://localhost:8090/*`.
+   * *API restrictions*: **Google Picker API** only.
+3. Paste the key and the **project number** (*Project settings*; it is the number at the start of the client ID)
+   in `web/js/config.js`:
+   ```js
+   export const PICKER_API_KEY = "AIza…";
+   export const GOOGLE_APP_ID = "335592551980";
+   ```
+   Both are public (they reach the browser); the key restrictions protect it.
+
+### Publishing checklist (leaving *Testing*)
+
+1. Consent screen → *Branding*: home page `https://joheras.github.io/MotilityJ/`, privacy policy
+   `https://joheras.github.io/MotilityJ/privacy.html`, **terms of service**
+   `https://joheras.github.io/MotilityJ/terms.html`, authorised domain `joheras.github.io`, support e-mail.
+2. The home page describes the app and links the privacy policy and terms without JavaScript (static text in
+   `index.html`), and the app shows a notice with those links before the first connection.
+3. Verify the domain in [Google Search Console](https://search.google.com/search-console) with an owner account of
+   the project (for `joheras.github.io`, the owner of the GitHub account).
+4. *Audience → Publish app*. `drive.file` is a non-sensitive scope: no scope verification or security assessment,
+   only **brand verification** (a few days if a logo is uploaded).
 
 ### Local testing
 

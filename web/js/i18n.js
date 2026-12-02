@@ -9,6 +9,7 @@ import { strings as figStrings } from "./figure-strings.js";
 import { strings as ngStrings } from "./namegroups-strings.js";
 import { strings as regionStrings } from "./region-strings.js";
 import { strings as chartStrings } from "./chart-strings.js";
+import { strings as syncStrings } from "./sync-strings.js";
 
 const en = {
   // shell
@@ -425,7 +426,7 @@ const en = {
     <li><b>Restore</b> adds the experiments of a backup file; use it to move your data to another device or browser.</li>
     <li>Clearing the browsing data or site data, using a private window, or uninstalling the browser deletes the data. Some browsers may also evict storage when the disk is almost full; see <a href="#/settings">Settings</a> to ask the browser to keep it.</li>
     <li>The optional <b>AI outline</b> tool downloads its model files once from public servers (cdn.jsdelivr.net and huggingface.co); like any download, those servers see your IP address, but no image or result is sent.</li>
-  </ul>`,
+  </ul> <p>Read the full <a href="privacy.html">privacy policy</a> and the <a href="terms.html">terms of use</a>.</p>`,
 };
 
 const LANGS = { en };
@@ -437,6 +438,7 @@ Object.assign(en, figStrings); // figure builder (js/figure-strings.js)
 Object.assign(en, ngStrings); // metadata from file names, grouping (js/namegroups-strings.js)
 Object.assign(en, regionStrings); // review page editing tools (js/region-strings.js)
 Object.assign(en, chartStrings); // editable charts (js/chart-strings.js)
+Object.assign(en, syncStrings); // Drive sync, sharing, legal pages (js/sync-strings.js)
 
 export function t(key, params) {
   let s = LANGS[LANG]?.[key] ?? en[key];
