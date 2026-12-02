@@ -110,7 +110,10 @@ const en = {
   warnComplete: "{n} plate(s) are complete: their value is the plate size, a lower bound of the real motility, so differences to the control may be underestimated.",
   warnBioMissing: "{c}: some images have no biological replicate; each of them counts as a separate biological replicate.",
   warnPending: "{n} image(s) not analysed yet are left out.",
-  cmpReplicatesNote: "n = biological replicates. Plates with the same biological replicate (technical replicates) are averaged first; the dots are the biological replicates, faint dots the individual plates, squares complete plates; bars are means and error bars ± SD. Stars: * p < 0.05, ** < 0.01, *** < 0.001, **** < 0.0001 (Holm-adjusted).",
+  cmpShape_bars: "bars are means, error bars {err}", cmpShape_dots: "lines are means, error bars {err}",
+  cmpShape_box: "boxes show the median and quartiles, whiskers the furthest values within 1.5 × the interquartile range",
+  cmpErrNote_sd: "± SD", cmpErrNote_sem: "± SEM", cmpErrNote_ci: "the 95% confidence interval", cmpErrNote_none: "not shown",
+  cmpReplicatesNote: "n = biological replicates. Plates with the same biological replicate (technical replicates) are averaged first; the dots are the biological replicates, faint dots the individual plates, squares complete plates; {shape}. Stars: * p < 0.05, ** < 0.01, *** < 0.001, **** < 0.0001 (Holm-adjusted).",
 
   // review page
   zoomIn: "Zoom in", zoomOut: "Zoom out", zoomFit: "Fit image",

@@ -134,8 +134,8 @@ export function compareScene(family, opts, { measure, plateSize, title = "", inS
       data.push(marker(sh, x, Y(u.value), 4.5, { cls, style: c ? (complete ? { stroke: c } : { fill: c }) : undefined, tip: tipU }));
     });
     if (opts.stars && r.stars) {
-      const top = type === "bars" ? (r.mean ?? 0) + (err ? err[1] - r.mean : 0)
-        : Math.max(err?.[1] ?? -Infinity, boxes[i]?.hi ?? -Infinity, ...r.values, r.mean ?? -Infinity);
+      // Above everything drawn for the condition: bar, error bar, whisker and the replicate dots.
+      const top = Math.max(err?.[1] ?? -Infinity, boxes[i]?.hi ?? -Infinity, ...r.values.filter(Number.isFinite), r.mean ?? 0);
       above.push({ tag: "text", a: { x: cx, y: Math.max(m.t - 2, Y(Math.min(top, dom.hi))) - 8, "text-anchor": "middle" }, cls: "cmp-stars", style: fsStyle(1), text: r.stars });
     }
     const label = rowLabel(r);

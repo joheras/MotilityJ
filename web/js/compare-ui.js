@@ -4,6 +4,7 @@ import * as db from "./db.js";
 import { fmtNumber, h } from "./dom.js";
 import { COMPARE_MEASURES, GROUP_FIELDS, PAIRINGS, REFERENCES, buildComparison, compareSettings } from "./compare.js";
 import { compareCsvRows, compareScene, familyRows, rowKey, rowLabel, unitOf } from "./chart-compare.js";
+import { chartOpts } from "./chart.js";
 import { chartBlock } from "./chart-ui.js";
 import { comparisonTable, csvBlob, download, safeFileName } from "./export.js";
 import { t } from "./i18n.js";
@@ -153,7 +154,11 @@ export function comparisonCard(exp, images, settings) {
     settingsForm(exp, cs, save),
     cmp.nControls ? warningList(cmp) : h("p", { class: "cmp-empty" }, t("cmpHowToMark")),
     families,
-    cmp.nControls ? h("p", { class: "muted small" }, t("cmpReplicatesNote")) : null,
+    // The note follows the chart options (type and error bars chosen in Edit chart).
+    cmp.nControls ? h("p", { class: "muted small" }, t("cmpReplicatesNote", { shape: (() => {
+      const o = chartOpts(exp, "compare");
+      return t(`cmpShape_${o.type}`, { err: t(`cmpErrNote_${o.errors}`) });
+    })() })) : null,
     cmp.nControls ? h("div", { class: "actions" }, h("button", { class: "small", onclick: csv }, "⤓ ", t("exportComparisonCsv"))) : null);
   return card;
 }
