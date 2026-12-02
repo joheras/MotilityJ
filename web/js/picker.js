@@ -7,6 +7,7 @@ import * as drive from "./drive.js";
 
 const GAPI_URL = "https://apis.google.com/js/api.js";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+const BUNDLE_MIME = "application/vnd.motilityj+json"; // = sync.js BUNDLE_MIME
 
 export function pickerConfigured() {
   try { return Boolean(PICKER_API_KEY && GOOGLE_APP_ID) && drive.isConfigured(); } catch { return false; }
@@ -57,6 +58,23 @@ export function pickFolder({ folderId = null, title = "" } = {}) {
     } else {
       b.addView(view(new p.DocsView(p.ViewId.FOLDERS)).setOwnedByMe(false)); // shared with me
       b.addView(view(new p.DocsView(p.ViewId.FOLDERS)));
+    }
+  });
+}
+
+/** Lets the user pick ONE shared experiment: its single "<name>.motilityj" file (sync.js BUNDLE_MIME). One selection
+ *  is enough: with drive.file, Google then gives MotilityJ access to that file, which holds the whole experiment.
+ *  fileId: the file of a share link (also accepts the experiment folder of older links: its file is shown). */
+export function pickBundle({ fileId = null, title = "" } = {}) {
+  return show((b, p) => {
+    if (title) b.setTitle(title);
+    const view = () => new p.DocsView(p.ViewId.DOCS).setMimeTypes(BUNDLE_MIME).setIncludeFolders(false).setMode(p.DocsViewMode.LIST);
+    if (fileId) {
+      b.addView(view().setFileIds(fileId));
+      b.addView(view().setParent(fileId)); // an experiment folder (older links)
+    } else {
+      b.addView(view().setOwnedByMe(false)); // shared with me
+      b.addView(view());
     }
   });
 }

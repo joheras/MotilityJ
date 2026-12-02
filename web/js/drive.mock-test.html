@@ -578,6 +578,10 @@ await test("shared experiment (drive.file): files not granted yet -> status acce
   const granted = new Set([shareFolder]);
   let recipient = true;
   fd.visible = (f) => !recipient || !f.parents.includes(shareFolder) || granted.has(f.id) || f.appProperties.mj === "sync-folder";
+  const folder = fd.files.get(shareFolder);
+  const asW = () => { folder.ownedByMe = false; folder.capabilities = { canEdit: true }; }; // the folder is not the recipient's
+  const asA = () => { delete folder.ownedByMe; delete folder.capabilities; };
+  asW();
   const devW = memoryStore();
   const W = createSyncEngine({ rest: drive.rest, store: devW, device: "Writer" });
   await W.addShared(shareFolder);
@@ -588,12 +592,12 @@ await test("shared experiment (drive.file): files not granted yet -> status acce
   eq([(await W.state("eA")).status, (await devW.listExperiments()).length], ["synced", 1], "synced after access");
   const extra = { id: "img9", experimentId: "eA", name: "p9.jpg", blob: jpeg(9), thumb: null, meta: {}, result: null };
   await devA.putImage(extra);
-  recipient = false;
+  recipient = false; asA();
   await A.syncAll(); // owner adds an image the writer's app cannot see yet
-  recipient = true;
+  recipient = true; asW();
   await W.syncExperiment("eA");
   eq([(await W.state("eA")).status, (await W.state("eA")).missing], ["access", 1], "new file needs access");
-  fd.visible = null;
+  fd.visible = null; asA();
 });
 
 await test("silent renewal: account remembered; the next click before expiry renews without the consent screen", async () => {
@@ -654,6 +658,115 @@ await test("resumeSession: a browser that connected before reconnects on the fir
   eq(gis.calls.length, n + 1, "one silent request");
   eq(gis.calls.at(-1).opts.login_hint, "lab@example.org", "hint from the remembered account");
   fd.token = fd.token || t;
+});
+
+// ------------------------------------------------------------------ single-file shared experiments
+const bundleOf = () => inFolder().find((f) => f.appProperties.mj === "bundle");
+let actAs = "owner", rCanEdit = true;
+// Recipient: sees only the single file (drive.file after one selection), not owned, edit rights as set.
+const asRecipient = (canEdit) => {
+  actAs = "recipient"; rCanEdit = canEdit;
+  const bf = bundleOf(); bf.ownedByMe = false; bf.capabilities = { canEdit };
+  fd.visible = (f) => f.id === bf.id;
+};
+const asOwner = () => { actAs = "owner"; const bf = bundleOf(); delete bf.ownedByMe; delete bf.capabilities; fd.visible = null; };
+
+await test("bundle: sharing writes <name>.motilityj with the whole experiment (images included) in the folder", async () => {
+  await A.prepareShare("eA");
+  const bf = bundleOf();
+  assert(bf, "bundle file");
+  eq([bf.name, bf.mimeType, bf.appProperties.uid], ["Motility day 1 (final).motilityj", "application/vnd.motilityj+json", "eA"], "file");
+  const b = JSON.parse(fd.text(bf));
+  const local = await imgsOf(devA);
+  eq([b.format, b.uid, b.images.length], ["motilityj-bundle", "eA", local.length], "content");
+  const i1 = b.images.find((i) => i.uid === "img1");
+  eq([i1.blob.type, i1.blob.size, atob(i1.blob.b64).length], ["image/jpeg", 7, 7], "image bytes inside");
+  const v = bf.version;
+  await A.syncAll();
+  eq(bundleOf().version, v, "not rewritten when nothing changed");
+});
+
+await test("bundle: the recipient opens it with ONE selection and gets the whole experiment, images included", async () => {
+  asRecipient(true);
+  const devR = memoryStore();
+  window.__R = createSyncEngine({ rest: drive.rest, store: devR, device: "Colleague PC" }); window.__devR = devR;
+  const R = window.__R;
+  const st = await R.addBundle(bundleOf().id);
+  eq([st.mode, st.role, st.shared], ["bundle", "writer", true], "state");
+  await R.syncExperiment("eA");
+  const [e] = await devR.listExperiments();
+  eq([e.uid, e.name], ["eA", "Motility day 1 (final)"], "experiment");
+  const imgs = await devR.listImages(e.id);
+  eq(imgs.length, (await imgsOf(devA)).length, "all images");
+  const img1 = imgs.find((i) => i.id === "img1");
+  eq([...new Uint8Array(await img1.blob.arrayBuffer())], [0xff, 0xd8, 1, 1, 1, 0xff, 0xd9], "image bytes");
+  eq((await R.state("eA")).status, "synced", "synced");
+  asOwner();
+});
+
+await test("bundle: owner edits reach the recipient; the recipient's edits come back to the owner (and to Drive)", async () => {
+  const R = window.__R, devR = window.__devR;
+  const a1 = (await imgsOf(devA)).find((i) => i.id === "img1");
+  await devA.putImage({ ...a1, notes: "owner note" });
+  await A.syncAll();
+  asRecipient(true);
+  await R.syncAll();
+  const eR = (await devR.listExperiments())[0];
+  eq((await devR.listImages(eR.id)).find((i) => i.id === "img1").notes, "owner note", "owner edit arrived");
+  const r2 = (await devR.listImages(eR.id)).find((i) => i.id === "img2");
+  await devR.putImage({ ...r2, notes: "colleague note" });
+  await R.syncAll();
+  asOwner();
+  await A.syncAll();
+  eq((await imgsOf(devA)).find((i) => i.id === "img2").notes, "colleague note", "merged into the owner's experiment");
+  await B.syncAll();
+  eq((await imgsOf(devB)).find((i) => i.id === "img2").notes, "colleague note", "and to the owner's other computer");
+});
+
+await test("bundle: edited on both sides -> each computer keeps its own edit, the owner's version ends in Drive", async () => {
+  const R = window.__R, devR = window.__devR;
+  const eR = (await devR.listExperiments())[0];
+  const r1 = (await devR.listImages(eR.id)).find((i) => i.id === "img1");
+  await devR.putImage({ ...r1, notes: "colleague edit" });
+  const a1 = (await imgsOf(devA)).find((i) => i.id === "img1");
+  await devA.putImage({ ...a1, notes: "owner edit" });
+  asRecipient(true);
+  await R.syncAll(); // writes the colleague's edit into the file
+  asOwner();
+  await A.syncAll(); // the owner edited it too: the owner's edit wins and the file is rewritten
+  eq((await imgsOf(devA)).find((i) => i.id === "img1").notes, "owner edit", "owner keeps its edit");
+  assert(JSON.parse(fd.text(bundleOf())).images.find((i) => i.uid === "img1").data.notes === "owner edit", "file has the owner's");
+  asRecipient(true);
+  await R.syncAll(); // the colleague did not edit since: takes the file's version
+  eq((await devR.listImages(eR.id)).find((i) => i.id === "img1").notes, "owner edit", "recipient updated");
+  asOwner();
+});
+
+await test("bundle: a reader never writes the file", async () => {
+  const R = window.__R, devR = window.__devR;
+  asRecipient(false);
+  const eR = (await devR.listExperiments())[0];
+  const r1 = (await devR.listImages(eR.id)).find((i) => i.id === "img1");
+  await devR.putImage({ ...r1, notes: "reader scribble" });
+  const before = fd.requests.length;
+  await R.syncAll();
+  eq(fd.requests.slice(before).filter((q) => q.method !== "GET").length, 0, "no writes");
+  asOwner();
+  await R.forget("eA");
+});
+
+await test("bundle: experiments shared as a file are announced as invitations", async () => {
+  const bf = bundleOf();
+  bf.ownedByMe = false; bf.sharedWithMe = true; bf.sharingUser = { displayName: "Ana" };
+  const devN = memoryStore();
+  const N = createSyncEngine({ rest: drive.rest, store: devN, device: "New colleague" });
+  fd.visible = (f) => f.id === bf.id || f.sharedWithMe;
+  await N.syncAll();
+  const inv = await N.invites();
+  eq(inv.filter((i) => i.uid === "eA").map((i) => [i.kind, i.folderId, i.name]), [["bundle", bf.id, "Motility day 1 (final)"]], "invitation for the file");
+  const st = await N.acceptInvite(bf.id);
+  eq([st.mode, Boolean(st.expId)], ["bundle", true], "added from the invitation");
+  fd.visible = null; delete bf.ownedByMe; delete bf.sharedWithMe; delete bf.sharingUser;
 });
 
 await test("disconnect revokes the token; only googleapis.com was contacted", async () => {

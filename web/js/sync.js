@@ -34,11 +34,20 @@
 //   engine.enable(expId) / engine.disable(uid) / engine.setSyncAll(bool) / engine.getGlobal()
 //   engine.states() / engine.state(uid) / engine.onChange(cb)
 //   engine.addShared(folderId)             -> state (folder picked with the Google Picker)
+//   engine.addBundle(fileId)               -> state of a shared experiment opened from its single file (see below)
+//   engine.prepareShare(uid)               -> writes the experiment's single shared file now (before sharing the link)
 //   engine.invites()                       -> experiments shared with this account that are not here yet
 //   engine.acceptInvite(folderId) / engine.dismissInvite(folderId)
 // Sync all is ON by default (global.syncAll): connecting Google Drive synchronises every experiment of this
 // browser and brings the ones of the user's other computers, without pressing anything. It can be turned off.
-// Shared experiments: every full sync looks for MotilityJ experiment folders shared with this account
+// Shared experiments travel as ONE FILE: with drive.file, choosing a folder in the Google Picker gives no access
+// to its contents, so the owner's app also keeps "<name>.motilityj" (BUNDLE_MIME, appProperties mj=bundle, uid)
+// in the experiment folder with everything (experiment, series, image records and image bytes as base64). It is
+// written once the experiment is shared (st.shareBundle) and rewritten when the content changes. Recipients pick
+// only that file; their state has mode "bundle" and they synchronise it: owner changes are applied (an item
+// edited on the recipient's computer since it last read the file wins, for writers), and writers write their
+// edits back into the file, which the owner's app merges into the experiment on its next sync.
+// Every full sync also looks for MotilityJ experiment folders shared with this account
 // (sharedWithMe; drive.file lets the app see files created by MotilityJ, also in other people's Drive) that
 // are not added yet, and lists them as invitations (global.invites) for the UI to announce.
 //   engine.share(uid, email, role, message) / engine.listShares(uid) / engine.unshare(uid, permissionId)
@@ -86,6 +95,22 @@ function strip0(s) { const { experimentId, modified, ...rest } = s; return rest;
 const blobSig = (b) => (b ? `${b.type}:${b.size}` : "");
 const json = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const MAX_REPLACED = 20;
+export const BUNDLE_MIME = "application/vnd.motilityj+json";
+const BUNDLE_FORMAT = "motilityj-bundle";
+
+async function blobToB64(b) {
+  const u = new Uint8Array(await b.arrayBuffer());
+  let out = "";
+  for (let i = 0; i < u.length; i += 0x8000) out += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+function b64ToBlob(s, type) {
+  const bin = atob(s);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type });
+}
+const packedSig = (p) => (p ? `${p.type}:${p.size}` : "");
 const extOf = (type) => (/png/.test(type) ? "png" : /webp/.test(type) ? "webp" : "jpg");
 const lastEdit = (exp, series) => Math.max(exp?.modified || 0, ...series.map((s) => s.modified || 0));
 
@@ -127,6 +152,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
 
   // ---------------------------------------------------------------- one experiment
   async function syncOne(st) {
+    if (st.mode === "bundle") return syncBundle(st);
     let local = st.expId ? await store.getExperiment(st.expId) : null;
     const writer = st.role !== "reader";
 
@@ -156,6 +182,8 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     }
 
     const files = await listFolder(st.folderId);
+    const bundleFile = files.find((f) => f.appProperties?.mj === "bundle");
+    if (local && st.role === "owner" && bundleFile) await mergeBundleEdits(st, local, bundleFile); // recipients' edits
     const docFile = files.find((f) => f.appProperties?.k === "exp");
     let doc = null; // remote experiment.json, read only when it changed since the base
     if (docFile && (!st.exp || st.exp.version !== docFile.version || st.exp.fileId !== docFile.id)) doc = await readJson(docFile.id);
@@ -266,6 +294,10 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       st.exp = { fileId: docFile.id, version: docFile.version, hash: writer ? hashOf(finalData) : (remoteData ? hashOf(remoteData) : st.exp?.hash) };
     }
     st.pending = pending;
+    if (st.role === "owner" && (st.shareBundle || bundleFile)) {
+      const cur = await store.getExperiment(local.id);
+      if (cur) await writeOwnerBundle(st, cur, bundleFile);
+    }
     return pending ? "pending" : "ok";
   }
 
@@ -397,6 +429,129 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     };
   }
 
+  // ---------------------------------------------------------------- single-file shared experiments
+  async function localContent(local) {
+    const series = await store.listSeries(local.id);
+    const imgs = await store.listImages(local.id);
+    const ed = canonExpData(local, series);
+    return { ed, imgs, series };
+  }
+  const expHashOf = (ed) => hashOf({ exp: ed.exp, series: ed.series });
+  const localContentHash = ({ ed, imgs }) => hashOf({ e: expHashOf(ed),
+    i: imgs.map((i) => [i.id, hashOf(canonImg(i)), blobSig(i.blob), blobSig(i.thumb)]).sort((a, b) => a[0].localeCompare(b[0])) });
+  const remoteContentHash = (b) => hashOf({ e: expHashOf({ exp: b.exp, series: b.series }),
+    i: (b.images || []).map((i) => [i.uid, hashOf(i.data), packedSig(i.blob), packedSig(i.thumb)]).sort((a, b2) => a[0].localeCompare(b2[0])) });
+  const baseOfBundle = (b, fileId, version) => ({ fileId, version, hash: remoteContentHash(b), exp: expHashOf({ exp: b.exp, series: b.series }),
+    items: Object.fromEntries((b.images || []).map((i) => [i.uid, hashOf(i.data)])) });
+
+  async function buildBundle(st, local, { ed, imgs }) {
+    const pack = async (blob) => (blob ? { type: blob.type, size: blob.size, b64: await blobToB64(blob) } : null);
+    return { format: BUNDLE_FORMAT, version: 1, uid: st.uid, name: local.name, modified: now(), device, exp: ed.exp, series: ed.series,
+      images: await Promise.all(imgs.map(async (i) => ({ uid: i.id, data: canonImg(i), modified: i.modified || 0, blob: await pack(i.blob), thumb: await pack(i.thumb) }))) };
+  }
+  async function uploadBundle(st, fileId, local, bundle) {
+    const body = new Blob([JSON.stringify(bundle)], { type: BUNDLE_MIME });
+    const name = `${rest.safeName(local.name)}.motilityj`;
+    if (fileId) {
+      try { return await rest.upload(fileId, { name }, body); } catch (e) { if (e?.kind !== "notFound" || st.mode === "bundle") throw e; }
+    }
+    return rest.upload(null, { name, parents: [st.folderId], mimeType: BUNDLE_MIME, appProperties: { mj: "bundle", uid: st.uid } }, body);
+  }
+  const readBundle = async (fileId) => {
+    const b = await readJson(fileId);
+    if (b?.format !== BUNDLE_FORMAT) throw Object.assign(new Error("Not a MotilityJ shared experiment."), { kind: "notExperiment" });
+    return b;
+  };
+
+  /** Owner: (re)writes <name>.motilityj when the experiment's content changed since it was last written. */
+  async function writeOwnerBundle(st, local, bundleFile) {
+    const content = await localContent(local);
+    const h = localContentHash(content);
+    if (bundleFile && st.bundle?.fileId === bundleFile.id && st.bundle.hash === h) return;
+    const bundle = await buildBundle(st, local, content);
+    const f = await uploadBundle(st, bundleFile?.id, local, bundle);
+    st.bundle = baseOfBundle(bundle, f.id, f.version);
+  }
+
+  /** Applies a bundle to the local experiment. localWins: items edited here since `base` keep the local version.
+   *  asSync: the writes are synchronised content (recipient), else local edits (owner: its folder sync uploads them). */
+  async function applyBundle(st, local, b, base, { localWins, asSync }) {
+    const opts = asSync ? { sync: true } : undefined;
+    const series = await store.listSeries(local.id);
+    const lExp = expHashOf(canonExpData(local, series)), rExp = expHashOf({ exp: b.exp, series: b.series });
+    if (lExp !== rExp && rExp !== base?.exp && (!localWins || lExp === base?.exp)) {
+      await applyExp(local, series, { exp: b.exp, series: b.series }, b.modified);
+      if (!asSync) await store.putExperiment(await store.getExperiment(local.id)); // stamp as a local edit
+    }
+    const imgs = new Map((await store.listImages(local.id)).map((i) => [i.id, i]));
+    const seen = new Set();
+    for (const r of b.images || []) {
+      seen.add(r.uid);
+      const L = imgs.get(r.uid), rh = hashOf(r.data), bh = base?.items?.[r.uid];
+      if (!L) {
+        if (bh !== undefined && rh === bh && localWins) continue; // deleted here, unchanged there: stays deleted
+        await store.putImage({ ...r.data, id: r.uid, experimentId: local.id, blob: r.blob ? b64ToBlob(r.blob.b64, r.blob.type) : null,
+          thumb: r.thumb ? b64ToBlob(r.thumb.b64, r.thumb.type) : null, ...(asSync ? { modified: r.modified || 0 } : {}) }, opts);
+        continue;
+      }
+      const lh = hashOf(canonImg(L));
+      const blobDiff = packedSig(r.blob) !== blobSig(L.blob);
+      if (lh === rh && !blobDiff) continue;
+      if (rh === bh && !blobDiff) continue; // only changed here: keep (a writer sends it back)
+      if (localWins && bh !== undefined && lh !== bh) continue; // edited here since: this computer's version wins
+      await store.putImage({ ...r.data, id: r.uid, experimentId: local.id,
+        blob: blobDiff && r.blob ? b64ToBlob(r.blob.b64, r.blob.type) : L.blob, thumb: blobDiff && r.thumb ? b64ToBlob(r.thumb.b64, r.thumb.type) : L.thumb,
+        ...(asSync ? { modified: r.modified || 0 } : {}) }, opts);
+    }
+    for (const [uid, L] of imgs) { // in the last version read but not any more: deleted there
+      if (seen.has(uid) || base?.items?.[uid] === undefined) continue;
+      if (localWins && hashOf(canonImg(L)) !== base.items[uid]) continue; // edited here: an edit beats a deletion
+      await store.deleteImage(uid, opts);
+    }
+  }
+
+  /** Owner: merges into the experiment what recipients with edit rights wrote into the shared file. */
+  async function mergeBundleEdits(st, local, bundleFile) {
+    if (!st.bundle || st.bundle.fileId !== bundleFile.id) { // first look from this device: adopt it as the base
+      if (st.bundle?.version !== bundleFile.version) st.bundle = baseOfBundle(await readBundle(bundleFile.id), bundleFile.id, bundleFile.version);
+      return;
+    }
+    if (st.bundle.version === bundleFile.version) return;
+    const b = await readBundle(bundleFile.id);
+    if (b.device !== device) await applyBundle(st, local, b, st.bundle, { localWins: true, asSync: false });
+    st.bundle = { ...baseOfBundle(b, bundleFile.id, bundleFile.version), hash: "" }; // rewritten at the end of this sync
+  }
+
+  /** Recipient: synchronises an experiment opened from its single shared file. */
+  async function syncBundle(st) {
+    const f = await rest.getFile(st.bundleId, "id,name,version,trashed,ownedByMe,capabilities(canEdit),appProperties");
+    if (f.trashed) { st.error = "The shared experiment was removed from Google Drive."; return "ok"; }
+    st.role = f.ownedByMe ? "owner" : f.capabilities?.canEdit ? "writer" : "reader";
+    const writer = st.role !== "reader";
+    let local = st.expId ? await store.getExperiment(st.expId) : null;
+    let b = null;
+    if (!local || f.version !== st.bundle?.version) b = await readBundle(st.bundleId);
+    if (!local) {
+      const id = store.newId();
+      local = { ...b.exp, id, uid: st.uid, updated: now(), modified: b.modified || now() };
+      await store.putExperiment(local, { sync: true });
+      st.expId = id;
+      st.bundle = null;
+    }
+    if (b) {
+      await applyBundle(st, local, b, st.bundle, { localWins: writer, asSync: true });
+      st.bundle = baseOfBundle(b, f.id, f.version);
+    }
+    if (!writer) return "ok";
+    const cur = await store.getExperiment(local.id);
+    const content = await localContent(cur);
+    if (st.bundle && localContentHash(content) === st.bundle.hash) return "ok";
+    const out = await buildBundle(st, cur, content); // this computer's edits go back into the shared file
+    const w = await uploadBundle(st, st.bundleId, cur, out);
+    st.bundle = baseOfBundle(out, w.id, w.version);
+    return "ok";
+  }
+
   async function writeDoc(st, docFile, out) {
     const body = new Blob([JSON.stringify(out)], { type: "application/json" });
     if (docFile) {
@@ -427,14 +582,17 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
 
   // ---------------------------------------------------------------- shared with me
   async function findInvites() {
-    const found = await rest.list("sharedWithMe and trashed = false and appProperties has { key='mj' and value='sync-folder' }",
-      { fields: "id,name,mimeType,appProperties,ownedByMe,sharedWithMeTime,sharingUser(displayName,emailAddress),owners(displayName,emailAddress)" });
+    const fields = "id,name,mimeType,appProperties,ownedByMe,sharedWithMeTime,sharingUser(displayName,emailAddress),owners(displayName,emailAddress)";
+    const bundles = await rest.list("sharedWithMe and trashed = false and appProperties has { key='mj' and value='bundle' }", { fields });
+    const folders = await rest.list("sharedWithMe and trashed = false and appProperties has { key='mj' and value='sync-folder' }", { fields });
+    const withBundle = new Set(bundles.map((f) => f.appProperties?.uid));
+    const found = [...bundles.map((f) => ({ ...f, kind: "bundle" })), ...folders.filter((f) => !withBundle.has(f.appProperties?.uid)).map((f) => ({ ...f, kind: "folder" }))];
     const known = new Set([...states.values()].flatMap((st) => [st.folderId, st.uid]));
     const dismissed = new Set(global.dismissedInvites || []);
     global.invites = found
       .filter((f) => f.ownedByMe === false && !f.appProperties?.deleted && !known.has(f.id) && !known.has(f.appProperties?.uid) && !dismissed.has(f.id))
       .map((f) => ({
-        folderId: f.id, uid: f.appProperties?.uid || "", name: f.name.replace(/ \[[^\]]*\]$/, ""),
+        folderId: f.id, kind: f.kind, uid: f.appProperties?.uid || "", name: f.name.replace(/ \[[^\]]*\]$/, "").replace(/\.motilityj$/, ""),
         from: f.sharingUser?.displayName || f.sharingUser?.emailAddress || f.owners?.[0]?.displayName || f.owners?.[0]?.emailAddress || "",
         at: f.sharedWithMeTime ? Date.parse(f.sharedWithMeTime) : 0,
       }));
@@ -522,7 +680,8 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     /** Adds an experiment shared with this account and synchronises it. Returns its state. */
     async acceptInvite(folderId) {
       await load();
-      const st = await this.addShared(folderId);
+      const inv = (global.invites || []).find((i) => i.folderId === folderId);
+      const st = inv?.kind === "bundle" ? await this.addBundle(folderId) : await this.addShared(folderId);
       global.invites = (global.invites || []).filter((i) => i.folderId !== folderId);
       await store.saveGlobal(global);
       await exclusive(async () => { const cur = states.get(st.uid); if (cur) await runOne(cur); });
@@ -544,6 +703,28 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     async markPending(expId) {
       await load();
       for (const st of states.values()) if (st.expId === expId && st.enabled && st.status !== "conflict" && st.status !== "syncing") { st.status = "pending"; await save(st); }
+    },
+    /** Adds an experiment opened from its single shared file (picked with the Google Picker, or announced). */
+    async addBundle(fileId) {
+      await load();
+      const f = await rest.getFile(fileId, "id,name,mimeType,appProperties,ownedByMe,capabilities(canEdit)");
+      const uid = f.appProperties?.uid;
+      if (!uid || f.appProperties?.mj !== "bundle") throw Object.assign(new Error("not-bundle"), { kind: "notExperiment" });
+      const existing = states.get(uid);
+      if (existing && existing.mode !== "bundle" && existing.role === "owner") return existing; // my own experiment
+      if (existing) { existing.enabled = true; existing.mode = "bundle"; existing.bundleId = fileId; await save(existing); return existing; }
+      const st = blank(uid, { mode: "bundle", bundleId: fileId, shared: true, role: f.ownedByMe ? "owner" : f.capabilities?.canEdit ? "writer" : "reader" });
+      await save(st);
+      return st;
+    },
+    /** Owner: makes sure the single shared file exists (and is up to date) before giving out the link. */
+    async prepareShare(uid) {
+      await load();
+      const st = states.get(uid);
+      if (!st || st.role !== "owner") return st ?? null;
+      if (!st.shareBundle) { st.shareBundle = true; await save(st); }
+      await exclusive(async () => { const cur = states.get(uid); if (cur) await runOne(cur); });
+      return states.get(uid);
     },
     /** Adds an experiment folder picked with the Google Picker (shared by someone else, or own). */
     async addShared(folderId) {
@@ -573,6 +754,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       await load();
       const st = states.get(uid);
       if (!st?.folderId) throw Object.assign(new Error("not-synced"), { kind: "notSynced" });
+      if (!st.shareBundle) { st.shareBundle = true; await save(st); }
       return rest.createPermission(st.folderId, { type: "user", role: role === "writer" ? "writer" : "reader", emailAddress: email }, { sendNotificationEmail: true, emailMessage: message });
     },
     async listShares(uid) {

@@ -6,7 +6,7 @@ import { connectDrive } from "./drive-ui.js";
 import * as drive from "./drive.js";
 import { h } from "./dom.js";
 import { t } from "./i18n.js";
-import { pickerConfigured, pickFilesIn, pickFolder } from "./picker.js";
+import { pickBundle, pickerConfigured, pickFilesIn } from "./picker.js";
 import { enableSync, engine, isSyncing, lastSyncError, onSyncChange, shareLink, syncAvailable, syncNow } from "./sync-app.js";
 import { busy, confirmDialog, idle, modal, showError, toast } from "./ui.js";
 
@@ -137,7 +137,7 @@ function conflictsBox(st, redraw) {
 }
 
 async function shareBox(exp, st) {
-  const link = shareLink(st.folderId);
+  const link = shareLink(st.bundle?.fileId || st.folderId); // the single file: one selection for the recipient
   const email = h("input", { type: "email", placeholder: "name@example.org", autocomplete: "email" });
   const role = h("select", null, h("option", { value: "reader" }, t("shareReader")), h("option", { value: "writer" }, t("shareWriter")));
   const message = h("input", { placeholder: t("shareMessage") });
@@ -233,20 +233,14 @@ async function withLoading(name, fn) {
 export async function openShared(folderId = null) {
   try {
     if (!drive.isConnected()) await connectDrive();
-    const picked = await pickFolder({ folderId, title: t("openTitle") });
+    // One selection: the experiment's single file (<name>.motilityj) gives access to the whole experiment.
+    const picked = await pickBundle({ fileId: folderId, title: t("openTitle") });
     if (!picked?.length) return null;
-    const name = (picked[0].name || "").replace(/ \[[^\]]*\]$/, "");
-    let st = await withLoading(name, () => engine.addShared(picked[0].id));
+    const name = (picked[0].name || "").replace(/\.motilityj$/, "");
+    let st = await withLoading(name, () => engine.addBundle(picked[0].id));
     await withLoading(name, () => engine.syncExperiment(st.uid));
-    st = await engine.state(st.uid) ?? (await engine.states()).find((s) => s.folderId === picked[0].id);
-    if (st?.status === "access") {
-      if (await pickFilesIn(st.folderId, { title: t("syncGrantAccess") })) {
-        if (st.uid.startsWith("folder:")) { await engine.forget(st.uid); st = await engine.addShared(st.folderId); }
-        await withLoading(name, () => engine.syncExperiment(st.uid));
-        st = await engine.state(st.uid);
-      }
-    }
-    if (!st?.expId) { if (st?.status !== "access") toast(t("openNotExperiment"), "error"); return null; }
+    st = await engine.state(st.uid);
+    if (!st?.expId) { toast(st?.error || t("openNotExperiment"), "error"); return null; }
     const db = await import("./db.js");
     const exp = await db.getExperiment(st.expId);
     toast(t("openAdded", { name: exp?.name || "" }), "ok");
@@ -265,7 +259,10 @@ const notified = () => { try { return new Set(JSON.parse(localStorage.getItem(NO
  *  Resolves to the local experiment id, or null. */
 export async function acceptInvite(invite) {
   try {
-    const st = await withLoading(invite.name, () => engine.acceptInvite(invite.folderId));
+    let st = null;
+    try { st = await withLoading(invite.name, () => engine.acceptInvite(invite.folderId)); }
+    catch (e) { if (!pickerConfigured() || !["permission", "notFound", "notExperiment"].includes(e?.kind)) throw e; }
+    // Google has not given access yet: one selection of the experiment's file in Google's window.
     if (!st?.expId && pickerConfigured()) return await openShared(invite.folderId);
     if (!st?.expId) { toast(t("inviteNeedsLink"), "error"); return null; }
     toast(t("openAdded", { name: invite.name }), "ok");
@@ -329,6 +326,10 @@ export async function shareDialog(exp) {
       st = await engine.stateOfExperiment(exp);
     }
     if (!st?.folderId) { toast(t("shareNeedsSync"), "error"); return; }
+    if (!st.bundle?.fileId) { // the single file people open: written before the link is given out
+      await withLoading(exp.name, () => engine.prepareShare(st.uid));
+      st = await engine.stateOfExperiment(exp);
+    }
     const box = await shareBox(exp, st);
     await modal((close) => h("div", { class: "sync-dialog share-dialog" },
       h("h2", null, "👥 ", t("shareTitle"), " · ", exp.name), box,
