@@ -2,7 +2,7 @@
 // fills in the list of app files and a version hash of their content: run it after changing any file.
 // It precaches the whole app so that it starts and analyses images offline. Each version has its own
 // cache; a new version waits until the page asks it to take over ("Reload" in the app).
-const VERSION = "374142cadd8e";
+const VERSION = "1e9477a34cae";
 const FILES = [
  "css/styles.css",
  "icons/apple-touch-icon.png",
@@ -55,6 +55,11 @@ const FILES = [
  "js/measure.test.js",
  "js/metadata-ui.js",
  "js/metadata.js",
+ "js/namegroups-strings.js",
+ "js/namegroups-ui.js",
+ "js/namegroups.js",
+ "js/namegroups.test.html",
+ "js/namegroups.test.js",
  "js/onesc.js",
  "js/pages/capture.js",
  "js/pages/experiment.js",
