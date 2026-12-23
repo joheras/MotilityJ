@@ -1,6 +1,7 @@
 // Columns of the results table and of the exports: metadata, measurements and notes of each image.
 // The results table shows a configurable subset (settings.resultColumns); the tidy export has every column.
 import { buildComparison } from "./compare.js";
+import { fileMmPerPx, scaleSource } from "./geometry.js";
 import { t } from "./i18n.js";
 import { measure } from "./measure.js";
 import { EXPERIMENT_FIELDS, IMAGE_FIELDS, effectiveMeta, fieldDef, measureSettings } from "./metadata.js";
@@ -80,6 +81,10 @@ const TIDY = [
   ["class", (c) => c.img.result?.klass ?? ""],
   ["confidence", (c) => round(c.img.result?.confidence ?? null, 4)],
   ["edited_by_hand", (c) => (c.img.result ? (c.img.result.edited ? "yes" : "no") : "")],
+  ["analyzer", (c) => c.img.result?.analyzer ?? ""],
+  ["analyzer_version", (c) => c.img.result?.analyzerVersion ?? ""],
+  ["app_version", (c) => c.img.result?.appVersion ?? ""],
+  ["analysed_at", (c) => (c.img.result?.analysedAt ? new Date(c.img.result.analysedAt).toISOString() : "")],
   ...EXPERIMENT_FIELDS.map((f) => [f.col, (c) => c.eff[f.key] ?? ""]),
   ...IMAGE_FIELDS.filter((f) => !EXPERIMENT_FIELDS.some((e) => e.key === f.key)).map((f) => [f.col, (c) => c.eff[f.key] ?? ""]),
   ["area_mm2", (c) => round(c.m?.areaMm2, 3)],
@@ -94,7 +99,8 @@ const TIDY = [
   ["inhibition_measure", (c) => (c.cmp ? { eqDiameterMm: "equivalent_diameter_mm", areaMm2: "area_mm2" }[c.cmp.measure] : "")],
   ["inhibition_control_mean", (c) => round(c.cmp?.controlMean, 3)],
   ["mm_per_px", (c) => round(c.m?.mmPerPx, 6)],
-  ["scale_source", (c) => (c.m?.mmPerPx == null ? "" : c.settings.manualPxPerMm > 0 ? "manual" : "plate")],
+  ["scale_source", (c) => scaleSource(c.img, c.settings) ?? ""],
+  ["file_mm_per_px", (c) => round(fileMmPerPx(c.img), 6)],
   ["notes", (c) => c.img.notes || ""],
 ];
 // Added when an experiment of the export has phenotype rule sets.

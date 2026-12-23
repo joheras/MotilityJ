@@ -1,6 +1,8 @@
 // Runs the analysis module on stored images and normalises its result.
-import { analyzeImage } from "./analysis/index.js";
+import { BUILTIN_VERSION, analyzeImage } from "./analysis/index.js";
 import { analyzeWithDeepMotility } from "./deepmotility/analyzer.js";
+import { DM_VERSION } from "./deepmotility/files.js";
+import { APP_VERSION } from "./version.js";
 import * as db from "./db.js";
 import { polygonArea } from "./geometry.js";
 import { blobToImageData } from "./images.js";
@@ -13,7 +15,14 @@ export async function analyse(image, onProgress) {
   const data = await blobToImageData(image.blob);
   const r = (await analyzeWithDeepMotility(data, onProgress)) ?? (await analyzeImage(data, { onProgress }));
   const contour = Array.isArray(r.contour) ? r.contour.map(([x, y]) => [x, y]) : [];
+  // Which analyzer measured this image, with which models and which version of the app: a measurement that
+  // cannot be traced to the code that produced it cannot be reproduced, and the two analyzers do not always
+  // agree, so a mix of them inside one experiment has to be visible.
+  const analyzer = r.analyzer === "deepmotility" ? "deepmotility" : "builtin";
   return {
+    analyzer,
+    analyzerVersion: analyzer === "deepmotility" ? DM_VERSION : BUILTIN_VERSION,
+    appVersion: APP_VERSION,
     klass: r.klass === "complete" ? "complete" : "incomplete",
     confidence: Number.isFinite(r.confidence) ? r.confidence : null,
     plate: r.plate && r.plate.r > 0 ? { cx: r.plate.cx, cy: r.plate.cy, r: r.plate.r } : null,

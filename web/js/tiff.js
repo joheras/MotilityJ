@@ -1,4 +1,7 @@
 // Baseline TIFF decoder (first image only) returning an RGBA ImageData.
+// 16-bit samples: a scanner that writes 12- or 14-bit data into 16-bit words leaves the top bits empty, so
+// taking the high byte alone would give a nearly black image. The samples are read whole and stretched between
+// robust percentiles, as js/onesc.js does for Bio-Rad files; `bitsUsed` says how many bits the file really used.
 // Layout: strips or tiles, chunky (interleaved) samples, 8- or 16-bit grey, RGB(A) or palette.
 // Compression: none, LZW, PackBits, Deflate/ZIP (with or without horizontal predictor) and JPEG
 // ("new-style", compression 7, with shared JPEGTables; decoded by the browser's own JPEG decoder).
@@ -181,6 +184,10 @@ export async function decodeTiff(buffer) {
   const map = t[TAGS.colorMap];
   const out = new ImageData(width, height);
   const px = out.data;
+  // 16-bit grey or RGB: keep the samples as they are and stretch them once the whole image is read.
+  const deep = bits === 16 && comp !== JPEG && !(photometric === 3 && map);
+  const raw = deep ? new Uint16Array(width * height * (photometric === 2 ? 3 : 1)) : null;
+  const chans = photometric === 2 ? 3 : 1;
 
   for (let i = 0; i < offsets.length; i++) {
     const x0 = tiled ? (i % across) * cw : 0;
@@ -207,11 +214,18 @@ export async function decodeTiff(buffer) {
     else { data = new Uint8Array(expected); data.set(input.subarray(0, expected)); }
     if (predictor === 2) undoPredictor(data, rows, cw, spp, bits, little);
 
-    const sample = bits === 8 ? (p) => data[p] : (p) => data[little ? p + 1 : p]; // high byte of 16-bit samples
+    const whole = bits === 8 ? (p) => data[p] : (p) => (little ? data[p] | (data[p + 1] << 8) : (data[p] << 8) | data[p + 1]);
+    const sample = bits === 8 ? whole : (p) => data[little ? p + 1 : p]; // high byte of 16-bit samples
     const step = bits / 8;
     for (let y = 0; y < visRows; y++) {
       for (let x = 0; x < cols; x++) {
         const p = (y * cw + x) * bpp, q = ((y0 + y) * width + x0 + x) * 4;
+        if (deep) {
+          const k = ((y0 + y) * width + x0 + x) * chans;
+          for (let c = 0; c < chans; c++) raw[k + c] = whole(p + c * step);
+          px[q + 3] = 255;
+          continue;
+        }
         if (photometric === 2) { px[q] = sample(p); px[q + 1] = sample(p + step); px[q + 2] = sample(p + 2 * step); }
         else if (photometric === 3 && map) {
           const n = map.length / 3, k = bits === 8 ? data[p] : (little ? data[p] | (data[p + 1] << 8) : (data[p] << 8) | data[p + 1]);
@@ -224,5 +238,35 @@ export async function decodeTiff(buffer) {
       }
     }
   }
+  if (deep) stretch16(raw, px, width * height, chans, photometric === 0);
   return out;
+}
+
+/** Maps 16-bit samples to the 0-255 image between robust percentiles, so that 12- or 14-bit data is visible.
+ *  Keeps the full range when the file really uses 16 bits and is not too dark. */
+function stretch16(raw, px, n, chans, invert) {
+  const hist = new Uint32Array(65536);
+  for (let i = 0; i < raw.length; i++) hist[raw[i]]++;
+  let top = 65535;
+  while (top > 0 && !hist[top]) top--;
+  const total = raw.length;
+  const pct = (q) => { let acc = 0; const target = q * total; for (let v = 0; v <= 65535; v++) { acc += hist[v]; if (acc >= target) return v; } return 65535; };
+  const bitsUsed = Math.ceil(Math.log2(top + 1)) || 8;
+  const full = (1 << bitsUsed) - 1;
+  let lo = pct(0.005), hi = pct(0.995);
+  // An almost uniform image (a blank plate, a flat background) must not be stretched into noise: scale it by
+  // the range the file actually uses instead.
+  if (hi - lo < full / 50) { lo = 0; hi = full; }
+  const span = Math.max(1, hi - lo);
+  for (let i = 0; i < n; i++) {
+    const q = i * 4;
+    for (let c = 0; c < chans; c++) {
+      const v = Math.max(0, Math.min(255, Math.round(((raw[i * chans + c] - lo) / span) * 255)));
+      const g = invert ? 255 - v : v;
+      if (chans === 3) px[q + c] = g;
+      else px[q] = px[q + 1] = px[q + 2] = g;
+    }
+    px[q + 3] = 255;
+  }
+  return Math.ceil(Math.log2(top + 1)) || 8;
 }

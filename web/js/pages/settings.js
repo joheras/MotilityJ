@@ -12,19 +12,22 @@ export async function render(view, _params, ctx) {
   const st = ctx.settings;
   const diameter = h("input", { type: "number", min: 1, max: 1000, step: "any", required: true, value: String(st.plateDiameterMm) });
   const manual = h("input", { type: "number", min: 0, step: "any", placeholder: t("manualScalePlaceholder"), value: st.manualPxPerMm > 0 ? String(st.manualPxPerMm) : "" });
+  const fileScale = h("input", { type: "checkbox", checked: !!st.useFileScale });
 
   const form = h("form", { class: "card settings-card", onsubmit: async (e) => {
     e.preventDefault();
     const d = Number(diameter.value), m = manual.value.trim() === "" ? null : Number(manual.value);
     if (!(d > 0)) return toast(t("invalidDiameter"), "error");
     if (m != null && !(m > 0)) return toast(t("invalidScale"), "error");
-    ctx.settings = { ...ctx.settings, plateDiameterMm: d, manualPxPerMm: m }; // ctx: the analyzer card may have changed it
+    ctx.settings = { ...ctx.settings, plateDiameterMm: d, manualPxPerMm: m, useFileScale: fileScale.checked }; // ctx: the analyzer card may have changed it
     try { await db.saveSettings(ctx.settings); toast(t("settingsSaved"), "ok"); } catch (err) { showError(err); }
   } },
   h("h2", null, t("measurement")),
   h("div", { class: "form-grid" },
     h("label", null, t("plateDiameter"), diameter, h("span", { class: "small" }, t("plateDiameterHelp"))),
     h("label", null, t("manualScale"), manual, h("span", { class: "small" }, t("manualScaleHelp")))),
+  h("label", { class: "check" }, fileScale, h("span", null, t("useFileScale"))),
+  h("p", { class: "muted small" }, t("useFileScaleHelp")),
   h("div", { class: "actions" }, h("button", { class: "primary", type: "submit" }, t("save"))));
 
   const persisted = await isPersisted();

@@ -234,7 +234,8 @@ export async function deleteSeries(id, opts) {
 
 // ---------------------------------------------------------------- settings
 // resultColumns: ids of the optional columns shown in the results table (null = default set, see columns.js).
-const DEFAULT_SETTINGS = { plateDiameterMm: DEFAULT_PLATE_DIAMETER_MM, manualPxPerMm: null, resultColumns: null, analyzer: "deepmotility" };
+const DEFAULT_SETTINGS = { plateDiameterMm: DEFAULT_PLATE_DIAMETER_MM, manualPxPerMm: null, resultColumns: null,
+  analyzer: "deepmotility", useFileScale: false };
 
 export async function getSettings() {
   const row = await run("settings", "readonly", (tx) => done(tx.objectStore("settings").get("settings")));

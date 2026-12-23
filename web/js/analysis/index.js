@@ -21,6 +21,10 @@
 // model weights are in models.json. See README.md for the method and its measured accuracy.
 // Extra field: growthContour is the segmented outline even when klass is "complete" (for UI overrides).
 
+/** Which built-in model produced a measurement, stored with it (result.analyzerVersion). Raise it whenever
+ *  models.json or the pipeline of core.js changes in a way that moves the measurements. */
+export const BUILTIN_VERSION = "builtin-v1";
+
 let worker = null, nextId = 0;
 const pending = new Map();
 

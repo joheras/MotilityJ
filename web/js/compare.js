@@ -18,6 +18,7 @@
 // plate has the plate size as its value (the zone reached the rim), which is a lower bound of the real motility.
 // Frames of one time series are one plate photographed repeatedly, never replicates: only the last frame of
 // each series enters the comparison. Plates with a reason in meta.excluded are left out entirely.
+import { plateMmPerPx } from "./geometry.js";
 import { measure } from "./measure.js";
 import { effectiveMeta, isEmpty, isExcluded, measureSettings } from "./metadata.js";
 import { anova, describe, holm, inhibition, pairedT, stars, welch } from "./stats.js";
@@ -29,6 +30,8 @@ export const GROUP_FIELDS = ["strain", "incubationTimeH", "assayType", "agarPct"
 export const PAIRINGS = ["group", "global"];
 export const REFERENCES = ["auto", "vehicle", "untreated"];
 export const TESTS = ["unpaired", "paired"];
+/** Above this spread between the plate circles of an experiment, its scale is warned about. */
+export const SCALE_SPREAD = 0.05;
 export const COMPARE_DEFAULTS = { measure: "eqDiameterMm", pairing: "group", groupBy: ["strain", "incubationTimeH"], reference: "auto", test: "unpaired" };
 
 /** The comparison settings of an experiment, with defaults for missing or invalid values (old data, backups). */
@@ -150,6 +153,7 @@ export function buildComparison(images, exp, settings) {
       img, eff, role: roleOf(eff), condition: isEmpty(eff.condition) ? null : String(eff.condition), groupVals,
       value: v != null && Number.isFinite(v) ? v : null, complete: img.result.klass === "complete",
       bioRep: isEmpty(eff.bioRep) ? null : String(eff.bioRep), imgId: img.id, seriesId: img.seriesId || null,
+      analyzer: img.result.analyzer ?? null, mmPerPx: plateMmPerPx(img, measureSettings(img, exp, settings)),
     });
   }
   const nControls = entries.filter((e) => e.role !== "sample").length;
@@ -220,10 +224,23 @@ export function buildComparison(images, exp, settings) {
   if (nComplete) warnings.push({ code: "complete", n: nComplete });
   if (nPending) warnings.push({ code: "pending", n: nPending });
   if (nExcluded) warnings.push({ code: "excluded", n: nExcluded });
+  // Two analyzers do not measure exactly the same outline, so mixing them inside one comparison adds a
+  // difference that has nothing to do with the treatments.
+  const analyzers = [...new Set(entries.map((e) => e.analyzer).filter(Boolean))];
+  if (analyzers.length > 1) warnings.push({ code: "mixedAnalyzer", analyzers });
+  // The scale comes from the plate circle, so if that circle is much bigger on some images than on others
+  // (a different zoom, or the circle on the outer rim here and the inner rim there) the areas are not
+  // comparable. Areas go with the square of the scale, so a 10 % spread is a 21 % spread in area.
+  const scales = entries.map((e) => e.mmPerPx).filter((v) => Number.isFinite(v) && v > 0);
+  if (scales.length >= 2) {
+    const lo = Math.min(...scales), hi = Math.max(...scales);
+    const spread = (hi - lo) / lo;
+    if (spread > SCALE_SPREAD) warnings.push({ code: "scaleSpread", spread, areaSpread: (hi / lo) ** 2 - 1, n: scales.length });
+  }
   const nSeries = endpoints.size;
   if (nSeries) warnings.push({ code: "series", n: nSeries });
 
-  return { settings: cs, families, rows: flat, perImage, warnings, nPending, nControls, nExcluded, nSeries };
+  return { settings: cs, families, rows: flat, perImage, warnings, nPending, nControls, nExcluded, nSeries, analyzers };
 }
 
 // Machine-friendly column names of the comparison export (CSV and the "Comparison" sheet).

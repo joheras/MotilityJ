@@ -135,6 +135,33 @@ export function runTests() {
     eq("one replicate: the reason is said", rowOf(buildComparison(few, EXP, SETTINGS), "drug").noTest, "fewReplicates");
   }
 
+  // ------------------------------------------- plate circles of different sizes
+  {
+    const imgs = [
+      ...[60, 40, 25].map((d, i) => plate({ d, condition: "drug", bioRep: `${i + 1}` })),
+      ...[50, 31, 16].map((d, i) => plate({ d, role: "untreated", bioRep: `${i + 1}` })),
+    ];
+    ok("same circle everywhere: no warning", !codes(buildComparison(imgs, EXP, SETTINGS)).includes("scaleSpread"));
+    imgs[0].result.plate.r = 560; // 12 % bigger: the inner rim here, the outer one there
+    const cmp = buildComparison(imgs, EXP, SETTINGS);
+    ok("a plate circle out of step is warned about", codes(cmp).includes("scaleSpread"));
+    const w = cmp.warnings.find((x) => x.code === "scaleSpread");
+    ok("it says how much the area changes", w.areaSpread > 0.2, String(w.areaSpread));
+  }
+
+  // ------------------------------------------------------- mixed analyzers
+  {
+    const imgs = [
+      ...[60, 40, 25].map((d, i) => plate({ d, condition: "drug", bioRep: `${i + 1}` })),
+      ...[50, 31, 16].map((d, i) => plate({ d, role: "untreated", bioRep: `${i + 1}` })),
+    ];
+    imgs.forEach((im, i) => { im.result.analyzer = i < 2 ? "builtin" : "deepmotility"; });
+    const cmp = buildComparison(imgs, EXP, SETTINGS);
+    ok("a mix of analyzers is warned about", codes(cmp).includes("mixedAnalyzer"));
+    imgs.forEach((im) => { im.result.analyzer = "deepmotility"; });
+    ok("one analyzer everywhere: no warning", !codes(buildComparison(imgs, EXP, SETTINGS)).includes("mixedAnalyzer"));
+  }
+
   // -------------------------------------------------------------- the export
   {
     const imgs = [

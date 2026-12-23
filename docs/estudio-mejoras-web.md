@@ -82,7 +82,14 @@ La corrección de 1.1 ya está publicada: «Delete all data» solo vacía el nav
 - **2.12** Una condición con todas las placas completas se muestra como «≥», se avisa de que la diferencia real es mayor y se marca en la exportación (`value_is_lower_bound`). Cuando no hay valor p se dice cuál de las cuatro razones es.
 - **2.13** Nuevo campo **Excluded (reason)**: la placa sigue en la lista, tachada, y en las exportaciones con su motivo (`excluded_reason`), pero no cuenta en la comparación, los fenotipos, la cinética ni los resúmenes por grupo.
 
-Falta la medida (2.1 a 2.7): escala de la placa, analizador y versiones, aviso de contornos malos, `.1sc`, recorte a la placa, TIFF de 16 bits y estado «sin crecimiento».
+**Medida (23 de diciembre de 2026):** corregidos 2.2, 2.4 y 2.6, y la parte de 2.1 que no depende de una decisión.
+
+- **2.6** Los TIFF de 16 bits se leen enteros y se estiran entre percentiles, como ya se hacía con `.1sc`. Con una placa real del conjunto de test convertida a 12 bits, el área medida pasa de 48 veces la correcta a un 2,6 % de diferencia. 13 pruebas en `web/js/tiff.test.js`.
+- **2.2** Cada medida guarda y exporta analizador, versión de los modelos, versión de la app (`web/js/version.js`, que genera `tools/build_sw.py`) y fecha; la página de revisión lo muestra. Estar sin conexión ya no se recuerda: en cuanto vuelve la red se usan los modelos otra vez. Si un experimento mezcla analizadores, se avisa.
+- **2.4** Nueva opción en Ajustes, desactivada por omisión, para usar la escala escrita en el fichero. Nada cambia en silencio: cuando esa escala y el círculo de la placa discrepan más de un 3 %, la revisión lo dice con ambas cifras. En `images/G163 b 0.5.1sc` la discrepancia es del 13,7 % (área 1082 mm² frente a 1398 mm²): por la escala del escáner el círculo detectado mide 102,3 mm, más que cualquier placa de 90 mm.
+- **2.1 (parcial)** Se avisa cuando el círculo de la placa varía más de un 5 % entre las imágenes de un experimento, indicando cuánto cambia eso el área. **Falta decidir** si los 90 mm son el borde interior o el exterior; la ayuda de Ajustes dice hoy «diámetro interior», así que el detector debería ajustarse al borde interior, pero eso cambia áreas ya medidas.
+
+Falta 2.1 (ajustar siempre el mismo borde), 2.3 (aviso de contornos malos), 2.5 (recorte a la placa antes de analizar) y 2.7 (estado «sin crecimiento»).
 
 ## Prioridad 3: trabajo diario más ágil
 

@@ -89,6 +89,8 @@ function warningList(cmp) {
     if (w.code === "pending") items.push(t("warnPending", { n: w.n }));
     if (w.code === "excluded") items.push(t("warnExcluded", { n: w.n }));
     if (w.code === "series") items.push(t("warnSeries", { n: w.n }));
+    if (w.code === "scaleSpread") items.push(t("warnScaleSpread", { pct: fmtNumber(w.spread * 100, 0), area: fmtNumber(w.areaSpread * 100, 0) }));
+    if (w.code === "mixedAnalyzer") items.push(t("warnMixedAnalyzer", { list: w.analyzers.map((a) => t(`analyzer_${a}`)).join(", ") }));
   }
   if (low.length) items.unshift(t("warnLowN", { list: low.join(", ") }));
   return items.length ? h("div", { class: "warn cmp-warn", role: "note" }, h("ul", null, items.map((x) => h("li", null, x)))) : null;

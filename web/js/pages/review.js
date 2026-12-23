@@ -7,7 +7,7 @@ import { deepMotilityTool } from "../deepmotility/review-tool.js";
 import { modeIcon } from "../edit-icons.js";
 import * as db from "../db.js";
 import { fmtNumber, h, s, setAttrs } from "../dom.js";
-import { distToSegment, mmPerPx, polygonArea, simplify } from "../geometry.js";
+import { distToSegment, mmPerPx, polygonArea, simplify, scaleDisagreement, scaleSource } from "../geometry.js";
 import { t } from "../i18n.js";
 import { MEASURES, measure } from "../measure.js";
 import { measureSettings } from "../metadata.js";
@@ -482,9 +482,17 @@ export async function render(view, { expId, imageId }, ctx) {
     const area = m?.areaMm2;
     areaEl.replaceChildren(area == null ? "—" : h("span", null, fmtNumber(area), h("small", null, " mm²")));
     const k = result ? mmPerPx({ ...img, result }, st) : null;
-    scaleEl.textContent = k == null ? t("noScale")
-      : st.manualPxPerMm > 0 ? t("scaleManual", { k: fmtNumber(k, 4) })
-        : t("scalePlate", { k: fmtNumber(k, 4), d: st.plateDiameterMm });
+    const src = result ? scaleSource({ ...img, result }, st) : null;
+    const off = result ? scaleDisagreement({ ...img, result }, st) : null;
+    scaleEl.replaceChildren(k == null ? t("noScale")
+      : src === "manual" ? t("scaleManual", { k: fmtNumber(k, 4) })
+        : src === "file" ? t("scaleFile", { k: fmtNumber(k, 4) })
+          : t("scalePlate", { k: fmtNumber(k, 4), d: st.plateDiameterMm }),
+      // The file carries its own scale and it disagrees with the plate circle: one of the two is wrong, and
+      // the area is out by its square, so say so instead of quietly trusting either.
+      off != null && Math.abs(off) > 0.03
+        ? h("div", { class: "warn small scale-warn" }, t("scaleDisagrees", { pct: fmtNumber(Math.abs(off) * 100, 1), area: fmtNumber((Math.abs((1 + off) ** 2 - 1)) * 100, 0) }))
+        : null);
     measuresEl.replaceChildren(...MEASURES.filter((key) => key !== "areaMm2").flatMap((key) => [
       h("dt", null, t(`m_${key}`)),
       h("dd", null, m?.[key] == null ? "—" : fmtNumber(m[key], DIGITS[key] ?? 2))]));
@@ -505,6 +513,12 @@ export async function render(view, { expId, imageId }, ctx) {
         : h("span", { class: "auto" }, t("automatic"), result.confidence != null ? ` · ${t("confidence")} ${Math.round(result.confidence * 100)}%` : "",
           result.checked ? ` · ✓ ${t("checkedByUser")}` : ""),
       // An unsure automatic result says so and how to resolve it: correct it, or confirm it as it is.
+      // Where this measurement comes from: analyzer, its models and the version of the app, hidden in the
+      // tooltip so the panel stays short but the number can always be traced.
+      result?.analyzer ? h("span", { class: "muted small prov",
+        title: [t(`analyzer_${result.analyzer}`), result.analyzerVersion, result.appVersion ? `app ${result.appVersion}` : null,
+          result.analysedAt ? new Date(result.analysedAt).toLocaleString() : null].filter(Boolean).join(" · ") },
+        ` · ${t(`analyzer_${result.analyzer}`)}`) : null,
       needsReview(result) ? h("div", { class: "warn review-unsure" }, t("reviewUnsure", { pct: Math.round(result.confidence * 100) }), " ",
         h("button", { class: "small primary", title: t("looksRightHint"), onclick: () => {
           pushUndo(snapshot());

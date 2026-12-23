@@ -1,7 +1,7 @@
 // Unit tests of measure.js against shapes with known measurements. Run them on js/measure.test.html,
 // or from the console of the app: (await import("./js/measure.test.js")).runTests()
 import { centroid, circularity, convexHull, equivalentDiameter, feret, measure, perimeter } from "./measure.js";
-import { polygonArea } from "./geometry.js";
+import { polygonArea, fileMmPerPx, mmPerPx, scaleDisagreement, scaleSource } from "./geometry.js";
 
 const circle = (cx, cy, r, n = 720) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos((2 * Math.PI * i) / n), cy + r * Math.sin((2 * Math.PI * i) / n)]);
 const ellipse = (cx, cy, a, b, n = 2000, rot = 0) => Array.from({ length: n }, (_, i) => {
@@ -85,6 +85,23 @@ export function runTests() {
   results.push({ name: "no scale -> null mm values", ok: ns.areaMm2 == null && ns.perimeterMm == null && ns.feretMaxMm == null, got: ns.areaMm2, want: null });
   close("no scale -> circularity still computed", ns.circularity, Math.PI / 4, 1e-9);
   results.push({ name: "no result -> null", ok: measure({ result: null }, settings) === null, got: null, want: null });
+
+  // ------------------------------------------------- where the scale comes from
+  {
+    const st = { plateDiameterMm: 90, manualPxPerMm: 0 };
+    const withPlate = { scale: 1, result: { klass: "incomplete", plate: { cx: 0, cy: 0, r: 500 }, contour: sq, areaPx: 100 } };
+    const withFile = { ...withPlate, source: { format: "1sc", mmPerPx: 0.1 } };
+    close("scale from the plate circle", mmPerPx(withPlate, st), 90 / 1000, 1e-12);
+    results.push({ name: "the file scale is ignored unless asked for", ok: mmPerPx(withFile, st) === 90 / 1000, got: mmPerPx(withFile, st), want: 90 / 1000 });
+    close("the file scale is used when asked for", mmPerPx(withFile, { ...st, useFileScale: true }), 0.1, 1e-12);
+    close("a reduced copy scales the file value", fileMmPerPx({ ...withFile, scale: 0.5 }), 0.2, 1e-12);
+    close("a manual scale still wins", mmPerPx(withFile, { ...st, useFileScale: true, manualPxPerMm: 20 }), 1 / 20, 1e-12);
+    results.push({ name: "scale source: plate, file, manual", ok: scaleSource(withPlate, st) === "plate"
+      && scaleSource(withFile, { ...st, useFileScale: true }) === "file" && scaleSource(withFile, { ...st, manualPxPerMm: 20 }) === "manual",
+      got: [scaleSource(withPlate, st), scaleSource(withFile, { ...st, useFileScale: true }), scaleSource(withFile, { ...st, manualPxPerMm: 20 })].join(","), want: "plate,file,manual" });
+    close("the two scales disagree by a known amount", scaleDisagreement(withFile, st), (0.1 - 0.09) / 0.09, 1e-9);
+    results.push({ name: "no file scale -> no disagreement", ok: scaleDisagreement(withPlate, st) === null, got: scaleDisagreement(withPlate, st), want: null });
+  }
 
   const failed = results.filter((r) => !r.ok);
   console.table(results);

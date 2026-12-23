@@ -19,3 +19,6 @@ export const FILES = [
 ];
 
 export const TOTAL_BYTES = FILES.reduce((s, f) => s + f.size, 0);
+
+/** Which models produced a measurement, stored with it (result.analyzerVersion). */
+export const DM_VERSION = `${SEG.name.replace(/\.onnx$/, "")}+${CLS.name.replace(/\.onnx$/, "")}`;

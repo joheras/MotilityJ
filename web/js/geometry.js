@@ -33,11 +33,40 @@ export function distToSegment(p, a, b) {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
-/** mm per stored-image pixel: manual scale (px/mm of the original image) or the plate diameter. */
+/** mm per stored-image pixel written in the file itself (Bio-Rad .1sc: the scanner's calibrated area), or
+ *  null. image.source.mmPerPx is in pixels of the original file, so it is divided by the stored copy's scale. */
+export function fileMmPerPx(image) {
+  const v = image?.source?.mmPerPx;
+  return Number.isFinite(v) && v > 0 ? v / (image.scale || 1) : null;
+}
+
+/** mm per stored-image pixel from the plate circle, or null while there is no plate. */
+export function plateMmPerPx(image, settings) {
+  const p = image?.result?.plate;
+  return p && p.r > 0 ? settings.plateDiameterMm / (2 * p.r) : null;
+}
+
+/** mm per stored-image pixel: manual scale (px/mm of the original image), the scale written in the file when
+ *  Settings says to use it, or the plate diameter. */
 export function mmPerPx(image, settings) {
   if (settings.manualPxPerMm > 0) return 1 / (settings.manualPxPerMm * (image.scale || 1));
-  const p = image.result?.plate;
-  return p && p.r > 0 ? settings.plateDiameterMm / (2 * p.r) : null;
+  if (settings.useFileScale) { const k = fileMmPerPx(image); if (k != null) return k; }
+  return plateMmPerPx(image, settings);
+}
+
+/** Where the scale of this image comes from: "manual" | "file" | "plate" | null (no scale yet). */
+export function scaleSource(image, settings) {
+  if (settings.manualPxPerMm > 0) return "manual";
+  if (settings.useFileScale && fileMmPerPx(image) != null) return "file";
+  return plateMmPerPx(image, settings) == null ? null : "plate";
+}
+
+/** How much the scale written in the file and the one from the plate circle disagree, as a fraction of the
+ *  plate one, or null when there is not both. Above a few per cent one of the two is wrong, and the areas
+ *  differ by its square: worth telling the user instead of silently picking one. */
+export function scaleDisagreement(image, settings) {
+  const a = fileMmPerPx(image), b = plateMmPerPx(image, settings);
+  return a == null || b == null ? null : (a - b) / b;
 }
 
 /** Area of the growth in mm²: complete -> whole plate, incomplete -> areaPx · mmPerPx². */
