@@ -37,7 +37,7 @@
 //   label/level are null when the image cannot be classified (see warnings: notAnalysed, noMeasure, noAssayType,
 //   noRule, refMissing). level is 0..levels-1 in the order of the categories. null = the experiment has no rule set.
 //   Relative rule sets need the experiment's images: pass them as `images`, or the reference is missing.
-import { effectiveMeta, isEmpty, measureSettings } from "./metadata.js";
+import { effectiveMeta, isEmpty, isExcluded, measureSettings } from "./metadata.js";
 import { measure } from "./measure.js";
 
 export const PHENOTYPE_ASSAYS = ["swim", "swarm", "twitch", "any"];
@@ -192,7 +192,7 @@ export function classifyImages(images, exp, settings, only = null) {
     return out;
   }
   // Measures are computed lazily: only for the classified images and the reference candidates.
-  const rows = images.map((img) => {
+  const rows = images.filter((img) => !isExcluded(img)).map((img) => {
     let m;
     return { img, eff: effectiveMeta(img, exp, settings), get m() { return m === undefined ? (m = measure(img, measureSettings(img, exp, settings))) : m; } };
   });
@@ -208,6 +208,7 @@ export function classifyImages(images, exp, settings, only = null) {
     }
     return refCache.get(key);
   };
+  for (const img of images) if (isExcluded(img)) out.set(img.id, null);
   for (const row of rows) if (!only || only === row.img.id) out.set(row.img.id, classifyRow(row, rules, reference));
   return out;
 }

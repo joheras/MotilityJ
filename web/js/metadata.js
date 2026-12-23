@@ -3,8 +3,9 @@
 // medium, plate volume, drying time, temperature and incubation time, so these are kept with every image.
 //
 // exp.meta   = { assayType, agarPct, medium, plateVolumeMl, dryingMin, incubationTempC, incubationTimeH, plateDiameterMm }
-// image.meta = { strain, condition, bioRep, techRep, role, ...any experiment field as an override }
+// image.meta = { strain, condition, bioRep, techRep, role, excluded, ...any experiment field as an override }
 //   role: "sample" (or empty) | "untreated" | "vehicle" control, for the comparison vs control (compare.js)
+//   excluded: reason this plate is left out of the summaries; empty = included
 // Empty values are null. An image value overrides the experiment value; plateDiameterMm falls back to Settings.
 
 export const ASSAY_TYPES = ["swim", "swarm", "twitch", "other"];
@@ -29,7 +30,13 @@ export const IMAGE_FIELDS = [
   { key: "techRep", type: "text", col: "technical_replicate" },
   { key: "incubationTimeH", type: "number", unit: "h", min: 0, step: "any", col: "incubation_time_h" },
   { key: "role", type: "select", options: IMAGE_ROLES, optionKey: "role", col: "role" },
+  // Non-empty = this plate is left out of the comparison, the phenotypes, the kinetics and the group summaries
+  // (contaminated, dropped, wrong plate...). The reason travels with the data and is exported.
+  { key: "excluded", type: "text", col: "excluded_reason" },
 ];
+
+/** True when the plate is left out of every summary (image.meta.excluded holds the reason). */
+export const isExcluded = (img) => !isEmpty(img?.meta?.excluded);
 
 const ALL_FIELDS = [...EXPERIMENT_FIELDS, ...IMAGE_FIELDS];
 export const fieldDef = (key) => ALL_FIELDS.find((f) => f.key === key);

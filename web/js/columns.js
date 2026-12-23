@@ -16,7 +16,7 @@ export function rowContext(img, exp, settings, { cmp = null, phenotypes = null }
 }
 
 // Columns with a long name get a short table header (short_<key> in i18n.js); the full name is its tooltip.
-const SHORT = new Set(["bioRep", "techRep", "inhibitionPct", "incubationTimeH", "eqDiameterMm", "feretMaxMm", "feretMinMm", "coveragePct", "centroidOffsetMm"]);
+const SHORT = new Set(["excluded", "bioRep", "techRep", "inhibitionPct", "incubationTimeH", "eqDiameterMm", "feretMaxMm", "feretMinMm", "coveragePct", "centroidOffsetMm"]);
 const header = (key, label) => () => (SHORT.has(key) ? t(`short_${key}`) : label());
 const meta = (key) => {
   const unit = fieldDef(key).unit;
@@ -30,7 +30,7 @@ const mes = (key, digits) => {
 
 /** Optional columns of the results table, in display order. */
 export const TABLE_COLUMNS = [
-  meta("strain"), meta("condition"), meta("bioRep"), meta("techRep"), meta("role"), meta("incubationTimeH"), meta("assayType"), meta("agarPct"),
+  meta("strain"), meta("condition"), meta("bioRep"), meta("techRep"), meta("role"), meta("excluded"), meta("incubationTimeH"), meta("assayType"), meta("agarPct"),
   mes("areaMm2", 2), mes("eqDiameterMm", 2), mes("feretMaxMm", 2), mes("feretMinMm", 2), mes("perimeterMm", 2),
   mes("circularity", 3), mes("coveragePct", 1), mes("centroidOffsetMm", 2),
   { ...mes("inhibitionPct", 1), value: (c) => c.cmp?.inhibitionPct ?? null },

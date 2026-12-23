@@ -64,7 +64,8 @@ export function imageMetaFields(img, exp, settings, onChange) {
     const v = def.key === "plateDiameterMm" && isEmpty(exp.meta?.plateDiameterMm) ? settings.plateDiameterMm : exp.meta?.[def.key];
     return formatMeta(def.key, v);
   };
-  const field = (def) => h("label", null, labelWithUnit(def),
+  const field = (def) => h("label", { class: def.key === "excluded" ? "meta-excluded" : null, title: def.key === "excluded" ? t("metaExcludedHint") : null },
+    labelWithUnit(def),
     metaInput(def, img.meta?.[def.key], { placeholder: inherited(def), onChange: (v) => onChange(def.key, v) }));
   const overrides = EXPERIMENT_FIELDS.filter((d) => !IMAGE_FIELDS.some((f) => f.key === d.key));
   const nOverrides = overrides.filter((d) => !isEmpty(img.meta?.[d.key])).length;

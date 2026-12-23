@@ -2,7 +2,7 @@
 // fills in the list of app files and a version hash of their content: run it after changing any file.
 // It precaches the whole app so that it starts and analyses images offline. Each version has its own
 // cache; a new version waits until the page asks it to take over ("Reload" in the app).
-const VERSION = "d99190db3111";
+const VERSION = "321807955699";
 const FILES = [
  "css/styles.css",
  "icons/apple-touch-icon.png",
@@ -29,6 +29,8 @@ const FILES = [
  "js/columns.js",
  "js/compare-ui.js",
  "js/compare.js",
+ "js/compare.test.html",
+ "js/compare.test.js",
  "js/config.js",
  "js/db.js",
  "js/deepmotility/analyzer.js",

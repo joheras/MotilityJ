@@ -4,19 +4,23 @@
 // the control with Holm's correction within each family, and a one-way ANOVA per family.
 //
 // image.meta.role = "sample" (or empty) | "untreated" | "vehicle"   (a per-image metadata field, metadata.js)
-// exp.compare = { measure, pairing, groupBy, reference }            (defaults in COMPARE_DEFAULTS)
+// exp.compare = { measure, pairing, groupBy, reference, test }      (defaults in COMPARE_DEFAULTS)
 //   measure:   "eqDiameterMm" (default: most papers report zone diameters) | "areaMm2"
 //   pairing:   "group"  -> samples are compared with the controls that share the values of `groupBy`
 //              "global" -> every sample is compared with all the controls of the experiment
 //   groupBy:   metadata fields that define a group (e.g. strain + incubation time)
 //   reference: "auto" (vehicle control if the group has one, else untreated) | "vehicle" | "untreated"
+//   test:      "unpaired" (default: Welch's t-test) | "paired" (t-test on the differences of the biological
+//              replicates present in both the condition and its control; day-to-day variation cancels out)
 //
 // Statistical unit: the biological replicate. Plates (technical replicates) with the same bioRep, group and
 // condition are averaged first; an image without a bioRep counts as its own biological replicate. A complete
 // plate has the plate size as its value (the zone reached the rim), which is a lower bound of the real motility.
+// Frames of one time series are one plate photographed repeatedly, never replicates: only the last frame of
+// each series enters the comparison. Plates with a reason in meta.excluded are left out entirely.
 import { measure } from "./measure.js";
-import { effectiveMeta, isEmpty, measureSettings } from "./metadata.js";
-import { anova, describe, holm, inhibition, stars, welch } from "./stats.js";
+import { effectiveMeta, isEmpty, isExcluded, measureSettings } from "./metadata.js";
+import { anova, describe, holm, inhibition, pairedT, stars, welch } from "./stats.js";
 
 export const ROLES = ["sample", "untreated", "vehicle"];
 export const CONTROL_ROLES = ["untreated", "vehicle"];
@@ -24,7 +28,8 @@ export const COMPARE_MEASURES = ["eqDiameterMm", "areaMm2"];
 export const GROUP_FIELDS = ["strain", "incubationTimeH", "assayType", "agarPct", "medium", "incubationTempC"];
 export const PAIRINGS = ["group", "global"];
 export const REFERENCES = ["auto", "vehicle", "untreated"];
-export const COMPARE_DEFAULTS = { measure: "eqDiameterMm", pairing: "group", groupBy: ["strain", "incubationTimeH"], reference: "auto" };
+export const TESTS = ["unpaired", "paired"];
+export const COMPARE_DEFAULTS = { measure: "eqDiameterMm", pairing: "group", groupBy: ["strain", "incubationTimeH"], reference: "auto", test: "unpaired" };
 
 /** The comparison settings of an experiment, with defaults for missing or invalid values (old data, backups). */
 export function compareSettings(exp) {
@@ -34,6 +39,7 @@ export function compareSettings(exp) {
     pairing: PAIRINGS.includes(c.pairing) ? c.pairing : COMPARE_DEFAULTS.pairing,
     groupBy: Array.isArray(c.groupBy) ? GROUP_FIELDS.filter((f) => c.groupBy.includes(f)) : [...COMPARE_DEFAULTS.groupBy],
     reference: REFERENCES.includes(c.reference) ? c.reference : COMPARE_DEFAULTS.reference,
+    test: TESTS.includes(c.test) ? c.test : COMPARE_DEFAULTS.test,
   };
 }
 
@@ -54,6 +60,22 @@ function bioUnits(plates) {
   return [...units.values()].map((u) => ({ ...u, value: u.plates.reduce((s, p) => s + p.value, 0) / u.plates.length }));
 }
 
+/** Last frame of each time series: Map(seriesId -> image id). The latest timeH, else the last added. */
+function seriesEndpoints(images) {
+  const best = new Map();
+  for (const img of images) {
+    if (!img.seriesId || isExcluded(img)) continue;
+    const cur = best.get(img.seriesId);
+    const t = Number.isFinite(img.timeH) ? img.timeH : -Infinity;
+    const ct = cur && Number.isFinite(cur.timeH) ? cur.timeH : -Infinity;
+    if (!cur || t > ct || (t === ct && (img.added || 0) > (cur.added || 0))) best.set(img.seriesId, img);
+  }
+  return new Map([...best].map(([k, v]) => [k, v.id]));
+}
+
+/** Why a condition has no p-value. */
+export const TEST_BLOCKED = ["fewReplicates", "allComplete", "noVariance", "fewPairs"];
+
 function makeRow(entries, extra) {
   const plates = entries.filter((e) => e.value != null);
   const units = bioUnits(plates);
@@ -66,9 +88,42 @@ function makeRow(entries, extra) {
     nUnmeasured: entries.length - plates.length,
     techAveraged: units.some((u) => u.plates.length > 1),
     bioMissing: plates.some((p) => isEmpty(p.bioRep)) && plates.some((p) => !isEmpty(p.bioRep)),
+    // No plate of this condition says which biological replicate it belongs to: each counts as its own.
+    bioNone: plates.length > 1 && plates.every((p) => isEmpty(p.bioRep)),
+    // Every plate reached the rim: the mean is the plate size, a lower bound, so the difference to the
+    // control is at least what the test says, never less (a censored value).
+    censored: plates.length > 0 && plates.every((p) => p.complete),
     mean: d.mean, sd: d.sd, sem: d.sem, ciLow: d.ciLow, ciHigh: d.ciHigh,
     inhibitionPct: null, inhibitionSd: null, t: null, df: null, p: null, pAdj: null, stars: "",
+    test: null, nPairs: null, noTest: null, // noTest: why there is no p-value (see TEST_BLOCKED)
   };
+}
+
+/** Test of one condition against its control; records why there is no p-value when there is none. */
+function applyTest(r, control, kind) {
+  if (kind === "paired") {
+    // Pair by biological replicate: only replicates measured in both the condition and its control.
+    const ctl = new Map(control.units.filter((u) => u.bioRep != null).map((u) => [u.bioRep, u.value]));
+    const a = [], b = [];
+    for (const u of r.units) {
+      if (u.bioRep == null || !ctl.has(u.bioRep)) continue;
+      a.push(u.value); b.push(ctl.get(u.bioRep));
+    }
+    r.test = "paired"; r.nPairs = a.length;
+    const pt = pairedT(a, b);
+    if (pt) return Object.assign(r, { t: pt.t, df: pt.df, p: pt.p });
+    r.noTest = a.length < 2 ? "fewPairs" : "noVariance";
+    return r;
+  }
+  r.test = "unpaired";
+  const w = welch(r.values, control.values);
+  if (w) return Object.assign(r, { t: w.t, df: w.df, p: w.p });
+  // No p-value: say which of the three reasons it is, so the blank cell can be explained.
+  const flat = (row) => row.n >= 2 && row.sd === 0;
+  if (r.n < 2 || control.n < 2) r.noTest = "fewReplicates";
+  else if ((flat(r) && r.nComplete === r.nPlates) || (flat(control) && control.nComplete === control.nPlates)) r.noTest = "allComplete";
+  else r.noTest = "noVariance";
+  return r;
 }
 
 /**
@@ -80,8 +135,12 @@ function makeRow(entries, extra) {
 export function buildComparison(images, exp, settings) {
   const cs = compareSettings(exp);
   const entries = [];
-  let nPending = 0;
+  let nPending = 0, nExcluded = 0;
+  // One time series = one plate photographed over time: only its last frame may enter the comparison.
+  const endpoints = seriesEndpoints(images);
   for (const img of images) {
+    if (isExcluded(img)) { nExcluded++; continue; }
+    if (img.seriesId && endpoints.get(img.seriesId) !== img.id) continue;
     if (!img.result) { nPending++; continue; }
     const eff = effectiveMeta(img, exp, settings);
     const m = measure(img, measureSettings(img, exp, settings));
@@ -90,7 +149,7 @@ export function buildComparison(images, exp, settings) {
     entries.push({
       img, eff, role: roleOf(eff), condition: isEmpty(eff.condition) ? null : String(eff.condition), groupVals,
       value: v != null && Number.isFinite(v) ? v : null, complete: img.result.klass === "complete",
-      bioRep: isEmpty(eff.bioRep) ? null : String(eff.bioRep), imgId: img.id,
+      bioRep: isEmpty(eff.bioRep) ? null : String(eff.bioRep), imgId: img.id, seriesId: img.seriesId || null,
     });
   }
   const nControls = entries.filter((e) => e.role !== "sample").length;
@@ -133,8 +192,7 @@ export function buildComparison(images, exp, settings) {
       for (const r of rows) {
         const inh = inhibition(r.mean, r.sd, control.mean, control.sd);
         r.inhibitionPct = inh.pct; r.inhibitionSd = inh.sd;
-        const w = welch(r.values, control.values);
-        if (w) Object.assign(r, { t: w.t, df: w.df, p: w.p });
+        applyTest(r, control, cs.test);
       }
       holm(rows.map((r) => r.p)).forEach((p, i) => { rows[i].pAdj = p; rows[i].stars = stars(p); });
       control.inhibitionPct = 0;
@@ -154,12 +212,18 @@ export function buildComparison(images, exp, settings) {
   for (const r of flat) {
     if (r.nPlates && r.n < 3) warnings.push({ code: "lowN", row: r });
     if (r.bioMissing) warnings.push({ code: "bioMissing", row: r });
+    if (r.bioNone) warnings.push({ code: "bioNone", row: r });
+    if (r.censored) warnings.push({ code: "censored", row: r });
+    if (r.noTest && !r.isControl) warnings.push({ code: "noTest", row: r, reason: r.noTest });
   }
   const nComplete = flat.reduce((s, r) => s + r.nComplete, 0);
   if (nComplete) warnings.push({ code: "complete", n: nComplete });
   if (nPending) warnings.push({ code: "pending", n: nPending });
+  if (nExcluded) warnings.push({ code: "excluded", n: nExcluded });
+  const nSeries = endpoints.size;
+  if (nSeries) warnings.push({ code: "series", n: nSeries });
 
-  return { settings: cs, families, rows: flat, perImage, warnings, nPending, nControls };
+  return { settings: cs, families, rows: flat, perImage, warnings, nPending, nControls, nExcluded, nSeries };
 }
 
 // Machine-friendly column names of the comparison export (CSV and the "Comparison" sheet).
@@ -171,8 +235,8 @@ const MEASURE_COL = { eqDiameterMm: "equivalent_diameter_mm", areaMm2: "area_mm2
 export function comparisonRows(cmp, groupCols) {
   const header = [
     ...groupCols.map((g) => g.col), "condition", "role", "is_reference_control", "measure",
-    "n_biological_replicates", "n_plates", "n_complete_plates", "mean", "sd", "sem", "ci95_low", "ci95_high",
-    "inhibition_pct", "inhibition_sd", "welch_t", "welch_df", "p_value", "p_holm", "significance",
+    "n_biological_replicates", "n_plates", "n_complete_plates", "value_is_lower_bound", "mean", "sd", "sem", "ci95_low", "ci95_high",
+    "inhibition_pct", "inhibition_sd", "test", "n_pairs", "t", "df", "p_value", "p_holm", "significance", "no_test_reason",
     "anova_f", "anova_df1", "anova_df2", "anova_p", "control_mean", "control_n", "pairing", "replicate_values",
   ];
   const out = [header];
@@ -182,8 +246,9 @@ export function comparisonRows(cmp, groupCols) {
       out.push([
         ...groupCols.map((g) => { const i = cmp.settings.groupBy.indexOf(g.key); return i >= 0 && r.groupVals?.[i] != null ? r.groupVals[i] : ""; }),
         r.condition ?? "", r.role, r.isControl ? "yes" : "no", MEASURE_COL[cmp.settings.measure],
-        r.n, r.nPlates, r.nComplete, round(r.mean, d), round(r.sd, d), round(r.sem, d), round(r.ciLow, d), round(r.ciHigh, d),
-        round(r.inhibitionPct, 2), round(r.inhibitionSd, 2), round(r.t, 4), round(r.df, 3), sig(r.p), sig(r.pAdj), r.stars,
+        r.n, r.nPlates, r.nComplete, r.censored ? "yes" : "no", round(r.mean, d), round(r.sd, d), round(r.sem, d), round(r.ciLow, d), round(r.ciHigh, d),
+        round(r.inhibitionPct, 2), round(r.inhibitionSd, 2), r.isControl ? "" : r.test ?? "", r.nPairs ?? "",
+        round(r.t, 4), round(r.df, 3), sig(r.p), sig(r.pAdj), r.stars, r.noTest ?? "",
         round(f.anova?.F, 4), f.anova?.df1 ?? "", f.anova?.df2 ?? "", sig(f.anova?.p),
         round(f.control?.mean, d), f.control?.n ?? "", cmp.settings.pairing, r.values.map((v) => round(v, d)).join("; "),
       ]);

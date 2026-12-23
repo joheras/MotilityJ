@@ -1,5 +1,5 @@
 // Descriptive and inferential statistics (pure, no DOM, no libraries): mean, SD, SEM, 95 % CI (t distribution),
-// Welch's t-test, one-way ANOVA, Holm's step-down correction and significance stars.
+// Welch's and paired t-tests, one-way ANOVA, Holm's step-down correction and significance stars.
 // The t and F distributions are computed from the regularized incomplete beta function (continued fraction of
 // Numerical Recipes, Lentz's method) and log-gamma (Lanczos). Checked against scipy in stats.test.html
 // (expected values from tools/stats_fixtures.py).
@@ -137,6 +137,22 @@ export function welch(a, b) {
   const t = diff / Math.sqrt(se2);
   const df = (se2 * se2) / ((va * va) / (x.length - 1) + (vb * vb) / (y.length - 1));
   return { t, df, p: tTwoSided(t, df), diff };
+}
+
+/** Paired (dependent) t-test of a vs b, two-sided: pairs are matched by position.
+ *  { t, df, p, diff, n } over the n pairs where both values are finite, or null with fewer than 2 pairs
+ *  or without variance in the differences. */
+export function pairedT(a, b) {
+  const d = [];
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const x = a[i], y = b[i];
+    if (typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)) d.push(x - y);
+  }
+  if (d.length < 2) return null;
+  const n = d.length, m = mean(d), e = sem(d);
+  if (!(e > 0)) return null;
+  const t = m / e, df = n - 1;
+  return { t, df, p: tTwoSided(t, df), diff: m, n };
 }
 
 /** One-way ANOVA of groups (arrays of values): { F, df1, df2, p }, or null if it cannot be computed. */

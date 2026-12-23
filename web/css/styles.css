@@ -115,6 +115,10 @@ label > input, label > select, label > textarea { color: var(--text); }
 .cat-i { background: var(--i-bg); color: var(--i-fg); }
 .cat-r { background: var(--r-bg); color: var(--r-fg); }
 .cat-na { background: var(--na-bg); color: var(--na-fg); }
+/* Excluded plates stay visible but clearly set aside. */
+.cat-x { background: var(--na-bg); color: var(--na-fg); text-decoration: line-through; }
+tr.excluded td, .result-list li.excluded, .plate-thumb.excluded { opacity: 0.55; }
+tr.excluded .file-cell a, .plate-thumb.excluded .thumb-name { text-decoration: line-through; }
 .auto { font-size: 0.75rem; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; }
 .auto.review { color: var(--i-fg); border-color: var(--i-fg); background: var(--i-bg); }
 
@@ -561,7 +565,8 @@ label.check input { width: 18px; height: 18px; margin: 0; }
 .cmp-tag { margin-left: 6px; font-size: 0.7rem; }
 .cmp-sig { font-weight: 700; color: var(--muted); }
 .cmp-sig.sig { color: var(--accent); }
-.cmp-low, .cmp-complete { color: var(--i-fg); }
+.cmp-low, .cmp-complete, .cmp-notest { color: var(--i-fg); }
+.cmp-notest { cursor: help; }
 .cmp-chart { margin-top: 10px; }
 .cmp-chart .cmp-bar { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
 .cmp-chart .cmp-bar.control { fill: var(--surface-2); stroke: var(--muted); }

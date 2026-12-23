@@ -38,11 +38,11 @@ Las rutas son relativas a `web/js/` salvo que se indique otra cosa.
 | 1.7 | Dos pestañas sincronizan a la vez y duplican archivos en Drive. | `navigator.locks`. | S | A |
 | 1.8 | Cada push a `main` se publica sin ejecutar ningún test (`.github/workflows/pages.yml`). Ya existen 453 pruebas unitarias y 45 de Drive, y pasan. | Ejecutar las unitarias antes de publicar; quitar el límite de tiempo de `mask-edit.test.js:151`, que falló una vez de cinco con la máquina muy cargada. Después, las de Drive. | S | C |
 
-**Estado (23 de diciembre de 2026):** corregidos en el código 1.1 a 1.5, 1.7, 1.8 y el foco de 1.6, con pruebas en `web/tools/sync-safety.test.js`. Sin publicar todavía ni probar con Drive real. Falta la papelera de 30 días de 1.6.
+**Estado (23 de diciembre de 2026):** corregidos y publicados 1.1 a 1.5, 1.7, 1.8 y el foco de 1.6, con pruebas en `web/tools/sync-safety.test.js`. No se ha probado con Drive real. Falta la papelera de 30 días de 1.6.
 
 Al corregirlos apareció otro caso, también resuelto: si se cambiaban los datos de un experimento mientras se sincronizaban sus imágenes, el cambio quedaba marcado como sincronizado sin haberse subido.
 
-**Hasta que se publique la corrección de 1.1, no conviene usar «Delete all data» con Drive conectado.**
+La corrección de 1.1 ya está publicada: «Delete all data» solo vacía el navegador en el que se pulsa.
 
 ## Prioridad 2: medidas y conclusiones fiables
 
@@ -72,6 +72,17 @@ Al corregirlos apareció otro caso, también resuelto: si se cambiaban los datos
 | 2.11 | No hay análisis pareado. Con control y tratado por día durante cuatro días, la app da p = 0,55 y el pareado 0,0003. | Opción «réplicas pareadas». | M | A |
 | 2.12 | Las placas completas se tratan como un valor exacto, aunque el crecimiento está limitado por la placa. Si todos los controles lo están, no hay valor p ni se explica por qué. | Explicarlo e informar «≥»; valorar un test no paramétrico. | M | A |
 | 2.13 | No se puede excluir una placa contaminada sin borrarla. | Exclusión con motivo, visible en la exportación. | S–M | A |
+
+**Estado (23 de diciembre de 2026):** corregidos en el código 2.8 a 2.13, con pruebas en `web/js/compare.test.js` (38) y comprobación en el navegador. Sin publicar todavía.
+
+- **2.8** Si ninguna placa de una condición indica réplica biológica, se avisa; antes solo se avisaba cuando unas la tenían y otras no.
+- **2.9** De cada serie temporal solo entra en la comparación su último fotograma, y se avisa de cuántas series hay.
+- **2.10** El ajuste empieza tras la latencia (el usuario puede fijar la ventana a mano) y la pendiente se da con su IC95, también en la exportación. En el ejemplo de la tabla pasa de 1 mm/h a los 2 mm/h reales.
+- **2.11** Nueva opción «Test → Pareado por réplica biológica», que empareja cada réplica con su propio control; en el ejemplo, p = 0,55 sin parear y 0,0003 pareado.
+- **2.12** Una condición con todas las placas completas se muestra como «≥», se avisa de que la diferencia real es mayor y se marca en la exportación (`value_is_lower_bound`). Cuando no hay valor p se dice cuál de las cuatro razones es.
+- **2.13** Nuevo campo **Excluded (reason)**: la placa sigue en la lista, tachada, y en las exportaciones con su motivo (`excluded_reason`), pero no cuenta en la comparación, los fenotipos, la cinética ni los resúmenes por grupo.
+
+Falta la medida (2.1 a 2.7): escala de la placa, analizador y versiones, aviso de contornos malos, `.1sc`, recorte a la placa, TIFF de 16 bits y estado «sin crecimiento».
 
 ## Prioridad 3: trabajo diario más ágil
 

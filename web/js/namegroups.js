@@ -14,7 +14,7 @@
 // Grouping: groupImages() splits row contexts (columns.rowContext) by a metadata field, the name prefix or the
 // name-template sample (the template fields except replicates) and summarises each group.
 import { aggregatePhenotype } from "./isolates.js";
-import { ASSAY_TYPES, EXPERIMENT_FIELDS, IMAGE_FIELDS, fieldDef, isEmpty } from "./metadata.js";
+import { ASSAY_TYPES, EXPERIMENT_FIELDS, IMAGE_FIELDS, fieldDef, isEmpty, isExcluded } from "./metadata.js";
 
 // ------------------------------------------------------------------ tokens
 const EXT_RE = /\.[a-z][a-z0-9]{1,4}$/i;
@@ -319,7 +319,8 @@ export function undoPlan(images, undo) {
 }
 
 // ---------------------------------------------------------------- grouping
-const GROUP_FIELDS = [...IMAGE_FIELDS.map((f) => f.key), ...EXPERIMENT_FIELDS.map((f) => f.key).filter((k) => !IMAGE_FIELDS.some((f) => f.key === k))];
+const GROUP_FIELDS = [...IMAGE_FIELDS.map((f) => f.key).filter((k) => k !== "excluded"),
+  ...EXPERIMENT_FIELDS.map((f) => f.key).filter((k) => !IMAGE_FIELDS.some((f) => f.key === k))];
 /** Group-by options: none, metadata fields, the name prefix and the name-template sample. */
 export const GROUP_BY = ["none", ...GROUP_FIELDS, "namePrefix", "nameTemplate"];
 export const GROUP_SORTS = ["key", "n", "area", "diameter"];
@@ -362,18 +363,21 @@ export function sd(xs) {
 
 /** Summary of the row contexts of one group: counts, mean ± SD of area and equivalent diameter, phenotype majority. */
 export function groupSummary(items) {
-  const analysed = items.filter((c) => c.img.result);
+  const kept = items.filter((c) => !isExcluded(c.img));
+  const nExcluded = items.length - kept.length;
+  const analysed = kept.filter((c) => c.img.result);
   const areas = analysed.map((c) => c.m?.areaMm2).filter(Number.isFinite);
   const diams = analysed.map((c) => c.m?.eqDiameterMm).filter(Number.isFinite);
   return {
-    n: items.length,
+    n: kept.length,
+    nExcluded,
     nAnalysed: analysed.length,
     nComplete: analysed.filter((c) => c.img.result.klass === "complete").length,
     nIncomplete: analysed.filter((c) => c.img.result.klass !== "complete").length,
-    nPending: items.length - analysed.length,
+    nPending: kept.length - analysed.length,
     area: { mean: mean(areas), sd: sd(areas), n: areas.length },
     diameter: { mean: mean(diams), sd: sd(diams), n: diams.length },
-    phenotype: aggregatePhenotype(items.map((c) => c.ph)),
+    phenotype: aggregatePhenotype(kept.map((c) => c.ph)),
   };
 }
 

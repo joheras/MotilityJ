@@ -6,9 +6,11 @@
 // A series groups the images of one physical plate photographed over time: image.seriesId, and
 // image.timeH = time point in hours (relative to the first photo unless set by hand).
 import { areaMm2 } from "./geometry.js";
+import { isExcluded } from "./metadata.js";
+import { tQuantile } from "./stats.js";
 
 export const DEFAULT_PARAMS = {
-  fitStartH: null, // linear-fit window; null = from the first frame
+  fitStartH: null, // linear-fit window; null = from the end of the lag (growth has started), see computeKinetics
   fitEndH: null, //   null = up to the last incomplete frame (complete frames are capped at the plate area)
   lagThresholdMm2: 10, // lag: first time the area exceeds the inoculum area by this much
   inoculumMm2: null, // null = area of the first frame
@@ -109,7 +111,9 @@ export function rampColor(f) {
 }
 
 // ----------------------------------------------------------------- kinetics
-/** Ordinary least squares y = a + b·x: { slope, intercept, r2, n } or null with fewer than 2 distinct x. */
+/** Ordinary least squares y = a + b·x: { slope, intercept, r2, n, se, ciLow, ciHigh } (standard error and 95 %
+ *  confidence interval of the slope; null with 2 points, where the line is exact) or null with fewer than 2
+ *  distinct x. */
 export function linearFit(xs, ys) {
   const n = xs.length;
   if (n < 2) return null;
@@ -121,7 +125,15 @@ export function linearFit(xs, ys) {
   }
   if (!(sxx > 0)) return null;
   const slope = sxy / sxx;
-  return { slope, intercept: my - slope * mx, r2: syy > 0 ? Math.min(1, (sxy * sxy) / (sxx * syy)) : 1, n };
+  const df = n - 2;
+  let se = null, ciLow = null, ciHigh = null;
+  if (df >= 1) {
+    const ssr = Math.max(0, syy - slope * sxy); // residual sum of squares
+    se = Math.sqrt(ssr / df / sxx);
+    const half = tQuantile(0.975, df) * se;
+    ciLow = slope - half; ciHigh = slope + half;
+  }
+  return { slope, intercept: my - slope * mx, r2: syy > 0 ? Math.min(1, (sxy * sxy) / (sxx * syy)) : 1, n, se, ciLow, ciHigh };
 }
 
 /**
@@ -132,7 +144,8 @@ export function linearFit(xs, ys) {
  *           lagH, coverageH, firstCompleteH, finalAreaMm2 }:
  *   frames[i] = { image, t, klass, area, radius, rateArea, rateRadius, inFit } (rates over the interval
  *     from the previous frame, null for the first one); area of a complete frame = plate area.
- *   fit = { t0, t1, n, area: {slope,intercept,r2}, radius: {slope,intercept,r2} } (slopes in mm²/h and mm/h).
+ *   fit = { t0, t1, n, auto, lagFrames, area: {slope,intercept,r2,se,ciLow,ciHigh}, radius: {...} }
+ *     (slopes in mm²/h and mm/h; auto = window chosen by the app; lagFrames = frames left out before the lag).
  *   lagH: first time the area reaches inoculum + threshold, linearly interpolated between frames.
  *   coverageH: time to complete coverage, interpolated before the first complete frame by extrapolating the
  *     equivalent radius of the last incomplete frame to the plate radius at the latest expansion rate,
@@ -144,6 +157,7 @@ export function computeKinetics(images, settings, params = DEFAULT_PARAMS) {
   const plateAreaMm2 = Math.PI * plateRadiusMm ** 2;
   const frames = [], skipped = [];
   for (const image of orderFrames(images)) {
+    if (isExcluded(image)) { skipped.push(image); continue; }
     const area = Number.isFinite(image.timeH) ? areaMm2(image, settings) : null;
     if (area == null) { skipped.push(image); continue; }
     frames.push({ image, t: image.timeH, klass: image.result.klass, area, radius: Math.sqrt(area / Math.PI),
@@ -166,18 +180,7 @@ export function computeKinetics(images, settings, params = DEFAULT_PARAMS) {
     if (!out.maxRateRadius || f.rateRadius > out.maxRateRadius.value) out.maxRateRadius = { value: f.rateRadius, t0: frames[i - 1].t, t1: f.t };
   }
 
-  // Linear fit over the window.
-  const firstComplete = frames.findIndex((f) => f.klass === "complete");
-  const lastIncomplete = firstComplete < 0 ? frames.length - 1 : firstComplete - 1;
-  const t0 = Number.isFinite(p.fitStartH) ? p.fitStartH : frames[0].t;
-  const t1 = Number.isFinite(p.fitEndH) ? p.fitEndH : frames[Math.max(0, lastIncomplete)].t;
-  const inWin = frames.filter((f) => f.t >= t0 - 1e-9 && f.t <= t1 + 1e-9);
-  inWin.forEach((f) => { f.inFit = true; });
-  const fa = linearFit(inWin.map((f) => f.t), inWin.map((f) => f.area));
-  const fr = linearFit(inWin.map((f) => f.t), inWin.map((f) => f.radius));
-  if (fa && fr) out.fit = { t0, t1, n: inWin.length, area: fa, radius: fr };
-
-  // Lag time.
+  // Lag time: when the area first reaches the inoculum plus the threshold.
   out.inoculumMm2 = Number.isFinite(p.inoculumMm2) && p.inoculumMm2 >= 0 ? p.inoculumMm2 : frames[0].area;
   const level = out.inoculumMm2 + (Number.isFinite(p.lagThresholdMm2) ? p.lagThresholdMm2 : DEFAULT_PARAMS.lagThresholdMm2);
   for (let i = 0; i < frames.length; i++) {
@@ -187,6 +190,24 @@ export function computeKinetics(images, settings, params = DEFAULT_PARAMS) {
     out.lagH = a.t + ((level - a.area) / (b.area - a.area)) * (b.t - a.t);
     break;
   }
+
+  // Linear fit over the window. By default it starts where growth has started (the last frame at or before the
+  // lag) and ends at the last incomplete frame: flat frames before the lag, and the plateau of a covered plate,
+  // would both pull the slope down and understate the expansion rate.
+  const firstComplete = frames.findIndex((f) => f.klass === "complete");
+  const lastIncomplete = firstComplete < 0 ? frames.length - 1 : firstComplete - 1;
+  let autoStart = frames[0].t, lagFrames = 0;
+  if (out.lagH != null && out.lagH > frames[0].t) {
+    const k = frames.findLastIndex((f) => f.t <= out.lagH + 1e-9);
+    if (k > 0 && k <= Math.max(0, lastIncomplete) - 1) { autoStart = frames[k].t; lagFrames = k; }
+  }
+  const t0 = Number.isFinite(p.fitStartH) ? p.fitStartH : autoStart;
+  const t1 = Number.isFinite(p.fitEndH) ? p.fitEndH : frames[Math.max(0, lastIncomplete)].t;
+  const inWin = frames.filter((f) => f.t >= t0 - 1e-9 && f.t <= t1 + 1e-9);
+  inWin.forEach((f) => { f.inFit = true; });
+  const fa = linearFit(inWin.map((f) => f.t), inWin.map((f) => f.area));
+  const fr = linearFit(inWin.map((f) => f.t), inWin.map((f) => f.radius));
+  if (fa && fr) out.fit = { t0, t1, n: inWin.length, area: fa, radius: fr, auto: !Number.isFinite(p.fitStartH), lagFrames };
 
   // Time to complete coverage.
   if (firstComplete >= 0) {

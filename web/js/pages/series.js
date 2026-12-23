@@ -185,8 +185,12 @@ export async function render(view, { expId, seriesId }, ctx) {
       h("h2", null, t("kinetics")),
       enough ? null : h("p", { class: "muted small" }, t("needTwoFrames")),
       h("div", { class: "stats" },
-        stat(t("statFitArea"), fit ? `${num(fit.area.slope)} ${t("rateAreaShort")}` : t("statNone"), fit ? `${t("r2")} ${num(fit.area.r2, 3)} · n=${fit.n}` : null),
-        stat(t("statFitRadius"), fit ? `${num(fit.radius.slope, 3)} ${t("rateRadiusShort")}` : t("statNone"), fit ? `${t("r2")} ${num(fit.radius.r2, 3)}` : null),
+        stat(t("statFitArea"), fit ? `${num(fit.area.slope)} ${t("rateAreaShort")}` : t("statNone"),
+          fit ? `${t("r2")} ${num(fit.area.r2, 3)} · n=${fit.n}` : null,
+          fit?.area.ciLow != null ? `${t("slopeCi")} ${num(fit.area.ciLow)} – ${num(fit.area.ciHigh)}` : null),
+        stat(t("statFitRadius"), fit ? `${num(fit.radius.slope, 3)} ${t("rateRadiusShort")}` : t("statNone"),
+          fit ? `${t("r2")} ${num(fit.radius.r2, 3)}` : null,
+          fit?.radius.ciLow != null ? `${t("slopeCi")} ${num(fit.radius.ciLow, 3)} – ${num(fit.radius.ciHigh, 3)}` : null),
         stat(t("statMax"), kin.maxRateArea ? `${num(kin.maxRateArea.value)} ${t("rateAreaShort")}` : t("statNone"),
           kin.maxRateArea ? t("between", { a: fmtNumber(kin.maxRateArea.t0, 1), b: fmtNumber(kin.maxRateArea.t1, 1) }) : null,
           kin.maxRateRadius ? `${num(kin.maxRateRadius.value, 3)} ${t("rateRadiusShort")} · ${t("between", { a: fmtNumber(kin.maxRateRadius.t0, 1), b: fmtNumber(kin.maxRateRadius.t1, 1) })}` : null),
@@ -195,10 +199,11 @@ export async function render(view, { expId, seriesId }, ctx) {
           kin.firstCompleteH != null ? `${t("complete")}: ${t("hUnit", { v: num(kin.firstCompleteH) })}` : null),
         stat(t("statFinal"), kin.finalAreaMm2 == null ? t("statNone") : `${num(kin.finalAreaMm2)} mm²`, `${num(kin.finalAreaMm2 == null ? null : (100 * kin.finalAreaMm2) / kin.plateAreaMm2, 0)} %`)),
       h("div", { class: "param-grid" },
-        h("label", null, `${t("fitWindow")} · ${t("fitFrom")}`, field("fitStartH", params.fitStartH, t("auto"))),
+        h("label", null, `${t("fitWindow")} · ${t("fitFrom")}`, field("fitStartH", params.fitStartH, t("fitAutoLag"))),
         h("label", null, t("fitTo"), field("fitEndH", params.fitEndH, t("auto"))),
         h("label", null, t("lagThreshold"), field("lagThresholdMm2", params.lagThresholdMm2, "10")),
         h("label", null, t("inoculumArea"), field("inoculumMm2", params.inoculumMm2, t("inoculumAuto")))),
+      kin.fit?.lagFrames ? h("p", { class: "muted small" }, t("fitLagNote", { n: kin.fit.lagFrames })) : null,
       h("p", { class: "muted small" }, t("statsHelp")));
   }
 

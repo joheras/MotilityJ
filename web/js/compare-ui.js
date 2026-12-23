@@ -2,7 +2,7 @@
 // control), warnings, one table and one dot plot per family (conditions compared with one control).
 import * as db from "./db.js";
 import { fmtNumber, h } from "./dom.js";
-import { COMPARE_MEASURES, GROUP_FIELDS, PAIRINGS, REFERENCES, buildComparison, compareSettings } from "./compare.js";
+import { COMPARE_MEASURES, GROUP_FIELDS, PAIRINGS, REFERENCES, TESTS, buildComparison, compareSettings } from "./compare.js";
 import { compareCsvRows, compareScene, familyRows, rowKey, rowLabel, unitOf } from "./chart-compare.js";
 import { chartOpts } from "./chart.js";
 import { chartBlock } from "./chart-ui.js";
@@ -60,10 +60,12 @@ function table(family, cs, showGroup) {
     h("td", { class: "num", title: t("nTitle") }, r.n < 3 && r.nPlates ? h("span", { class: "cmp-low", title: t("lowNHint") }, "⚠ ") : null, r.n,
       r.nPlates !== r.n ? h("small", { class: "muted" }, ` (${r.nPlates})`) : null,
       r.nComplete ? h("small", { class: "cmp-complete", title: t("completeHint") }, ` ▣${r.nComplete}`) : null),
-    h("td", { class: "num" }, r.mean == null ? "—" : `${fmtNumber(r.mean, 2)}${r.sd != null ? ` ± ${fmtNumber(r.sd, 2)}` : ""}`),
+    h("td", { class: "num", title: r.censored ? t("warnCensored", { c: rowLabel(r) }) : null },
+      r.mean == null ? "—" : `${r.censored ? "≥ " : ""}${fmtNumber(r.mean, 2)}${r.sd != null ? ` ± ${fmtNumber(r.sd, 2)}` : ""}`),
     h("td", { class: "num muted" }, r.ciLow == null ? "—" : `${fmtNumber(r.ciLow, 2)} – ${fmtNumber(r.ciHigh, 2)}`),
     h("td", { class: "num" }, r.isControl ? "0" : r.inhibitionPct == null ? "—" : `${fmtNumber(r.inhibitionPct, 1)}${r.inhibitionSd != null ? ` ± ${fmtNumber(r.inhibitionSd, 1)}` : ""}`),
-    h("td", { class: "num", title: r.p != null ? `${t("pRaw")}: ${fmtP(r.p)} · t = ${fmtNumber(r.t, 3)}, df = ${fmtNumber(r.df, 2)}` : null }, r.isControl ? "" : fmtP(r.pAdj)),
+    h("td", { class: "num", title: r.p != null ? `${t("pRaw")}: ${fmtP(r.p)} · t = ${fmtNumber(r.t, 3)}, df = ${fmtNumber(r.df, 2)}${r.test === "paired" ? ` · ${t("pairedLabel")}, n = ${r.nPairs}` : ""}` : r.noTest ? t(`noTest_${r.noTest}`) : null },
+      r.isControl ? "" : r.p == null && r.noTest ? h("span", { class: "cmp-notest", title: t(`noTest_${r.noTest}`) }, "— ⚠") : fmtP(r.pAdj)),
     h("td", { class: ["cmp-sig", r.stars && r.stars !== "ns" ? "sig" : null] }, r.stars));
   return h("div", { class: "table-wrap" }, h("table", { class: "results cmp-table" },
     h("thead", null, h("tr", null, showGroup ? h("th", null, t("group")) : null, h("th", null, t("meta_condition")), h("th", null, t("meta_role")),
@@ -81,14 +83,19 @@ function warningList(cmp) {
     if (w.code === "pooledControls") items.push(t("warnPooled", { g: groupLabel(cs.groupBy, w.groupVals) || t("allImages"), c: w.conditions.map((c) => c ?? "—").join(", ") }));
     if (w.code === "complete") items.push(t("warnComplete", { n: w.n }));
     if (w.code === "bioMissing") items.push(t("warnBioMissing", { c: named(w.row) }));
+    if (w.code === "bioNone") items.push(t("warnBioNone", { c: named(w.row) }));
+    if (w.code === "noTest") items.push(t("warnNoTest", { c: named(w.row), why: t(`noTest_${w.reason}`) }));
+    if (w.code === "censored") items.push(t("warnCensored", { c: named(w.row) }));
     if (w.code === "pending") items.push(t("warnPending", { n: w.n }));
+    if (w.code === "excluded") items.push(t("warnExcluded", { n: w.n }));
+    if (w.code === "series") items.push(t("warnSeries", { n: w.n }));
   }
   if (low.length) items.unshift(t("warnLowN", { list: low.join(", ") }));
   return items.length ? h("div", { class: "warn cmp-warn", role: "note" }, h("ul", null, items.map((x) => h("li", null, x)))) : null;
 }
 
 function settingsForm(exp, cs, save) {
-  const sel = (key, options, label) => h("label", null, label,
+  const sel = (key, options, label, hint = null) => h("label", { title: hint }, label,
     h("select", { onchange: (e) => save({ ...cs, [key]: e.target.value }) },
       options.map((o) => h("option", { value: o, selected: cs[key] === o }, t(`cmp_${key}_${o}`)))));
   const groupBoxes = GROUP_FIELDS.map((f) => h("label", { class: "check" },
@@ -100,7 +107,8 @@ function settingsForm(exp, cs, save) {
       h("label", null, t("cmpMeasure"), h("select", { onchange: (e) => save({ ...cs, measure: e.target.value }) },
         COMPARE_MEASURES.map((o) => h("option", { value: o, selected: cs.measure === o }, t(`cmp_${o}`))))),
       sel("pairing", PAIRINGS, t("cmpPairing")),
-      sel("reference", REFERENCES, t("cmpReference"))),
+      sel("reference", REFERENCES, t("cmpReference")),
+      sel("test", TESTS, t("cmpTest"), t("cmpTestHint"))),
     h("fieldset", { class: "cmp-groupby" }, h("legend", null, cs.pairing === "group" ? t("cmpGroupBy") : t("cmpGroupRows")), groupBoxes));
 }
 

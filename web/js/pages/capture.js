@@ -66,7 +66,7 @@ export async function render(view) {
   });
   fillTargets();
 
-  const fieldInputs = IMAGE_FIELDS.map((def) => {
+  const fieldInputs = IMAGE_FIELDS.filter((def) => def.key !== "excluded").map((def) => {
     const input = metaInput(def, form[def.key], { className: "capture-input" });
     input.addEventListener("input", () => { form[def.key] = input.value; persist(); });
     return h("label", null, def.unit ? `${fieldLabel(def)} (${def.unit})` : fieldLabel(def), input);

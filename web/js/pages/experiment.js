@@ -11,7 +11,7 @@ import { BACKUP_EXT, backupBlob, comparisonTable, csvBlob, download, excelBlob, 
 import { figureDialog } from "../figure-ui.js";
 import { t } from "../i18n.js";
 import { ACCEPT, importFile, isImageFile } from "../images.js";
-import { fieldDef, isEmpty } from "../metadata.js";
+import { fieldDef, isEmpty, isExcluded } from "../metadata.js";
 import { takeBulkEditShortcut } from "../bulk-edit-link.js";
 import { assayCard, bulkEditDialog, columnsDialog, conflictWarning, formatMeta, metaInput } from "../metadata-ui.js";
 import { applyPlan, experimentTemplate, groupImages, groupingOf, isStructured, proposeTemplate, undoPlan } from "../namegroups.js";
@@ -30,6 +30,10 @@ import { deleteExperimentAsk, renameExperiment } from "./experiments.js";
 export const classBadge = (result) => result
   ? h("span", { class: ["badge", result.klass === "complete" ? "cat-s" : "cat-i"] }, t(result.klass), result.edited ? h("span", { title: t("editedByHand") }, " ✎") : null)
   : h("span", { class: "badge cat-na" }, t("pending"));
+
+const excludedBadge = (img) => (isExcluded(img)
+  ? h("span", { class: "badge cat-x", title: t("excludedBadgeHint", { why: img.meta.excluded }) }, t("excludedBadge"))
+  : null);
 
 const reviewBadge = (result) => needsReview(result)
   ? h("span", { class: "badge cat-r", title: t("needsReviewHint") }, "⚠ ", t("needsReview")) : null;
@@ -209,7 +213,8 @@ export async function render(view, { expId }, ctx) {
 
     // Summary tiles: what the experiment found, and what still needs attention.
     const areas = images.filter((i) => i.result?.klass === "incomplete").map((i) => rowContext(i, exp, settings).m?.areaMm2).filter(Number.isFinite);
-    const nReview = images.filter((i) => needsReview(i.result)).length;
+    const nReview = images.filter((i) => needsReview(i.result) && !isExcluded(i)).length;
+    const nExcluded = images.filter(isExcluded).length;
     const tile = (value, label, cls = "") => h("div", { class: ["stat-tile", cls] }, h("b", null, value), h("span", null, label));
     const stats = images.length ? h("div", { class: "stat-tiles" },
       tile(nComplete, t("complete"), "s"),
@@ -217,6 +222,7 @@ export async function render(view, { expId }, ctx) {
       areas.length ? tile(h("span", null, fmtNumber(mean(areas), 1), areas.length > 1 ? h("small", null, ` ± ${fmtNumber(sd(areas), 1)}`) : null),
         t("meanIncompleteArea")) : null,
       nReview ? tile(nReview, t("needsReview"), "r") : null,
+      nExcluded ? tile(nExcluded, t("excludedBadge"), "na") : null,
       pending ? tile(pending, t("pending"), "na") : null) : null;
 
     const dropzone = h("label", { class: "dropzone small-dropzone" },
@@ -235,10 +241,10 @@ export async function render(view, { expId }, ctx) {
     const urlOf = new Map();
     const thumb = (img) => {
       const url = urlOf.get(img.id);
-      return h("a", { class: "plate-thumb", href: `#/e/${exp.id}/i/${img.id}`, title: img.name },
+      return h("a", { class: ["plate-thumb", isExcluded(img) ? "excluded" : null], href: `#/e/${exp.id}/i/${img.id}`, title: img.name },
         overlayThumb(img, url),
         h("span", { class: "thumb-name" }, img.name),
-        h("span", { class: "thumb-badges" }, classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality)));
+        h("span", { class: "thumb-badges" }, excludedBadge(img), classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality)));
     };
     for (const img of images) {
       const url = URL.createObjectURL(img.thumb || img.blob);
@@ -317,10 +323,10 @@ export async function render(view, { expId }, ctx) {
     const row = (img, c) => {
       const box = h("input", { type: "checkbox", checked: selected.has(img.id), "aria-label": t("selectImage", { name: img.name }),
         onchange: () => { box.checked ? selected.add(img.id) : selected.delete(img.id); draw(); } });
-      return h("tr", { class: selected.has(img.id) ? "selected" : null },
+      return h("tr", { class: [selected.has(img.id) ? "selected" : null, isExcluded(img) ? "excluded" : null] },
         h("td", { class: "sel-cell" }, box),
         h("td", { class: "file-cell" }, h("a", { href: `#/e/${exp.id}/i/${img.id}` }, img.name)),
-        h("td", null, h("span", { class: "thumb-badges" }, classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality))),
+        h("td", null, h("span", { class: "thumb-badges" }, excludedBadge(img), classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality))),
         cols.map((col) => cell(img, c, col)),
         h("td", { class: "row-actions" }, h("button", { class: "small ghost danger", title: t("removeImage"), "aria-label": t("removeImage"),
           onclick: async () => {
@@ -337,10 +343,10 @@ export async function render(view, { expId }, ctx) {
     const tbodies = groups.map((g) => h("tbody", gAttrs(g, "group-body"), grouped ? groupRow(g) : null, g.items.map((c) => row(c.img, c))));
 
     // Phones: a compact list (thumbnail with outline, class, area) instead of the wide table.
-    const phoneItem = ({ img, m }) => h("li", null, h("a", { href: `#/e/${exp.id}/i/${img.id}` },
+    const phoneItem = ({ img, m }) => h("li", { class: isExcluded(img) ? "excluded" : null }, h("a", { href: `#/e/${exp.id}/i/${img.id}` },
         overlayThumb(img, urlOf.get(img.id), { className: "thumb-frame small" }),
         h("span", { class: "rl-main" }, h("span", { class: "rl-name" }, img.name),
-          h("span", { class: "thumb-badges" }, classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality), phenotypeBadge(phenotypes.get(img.id), settings))),
+          h("span", { class: "thumb-badges" }, excludedBadge(img), classBadge(img.result), reviewBadge(img.result), qualityBadge(img.quality), phenotypeBadge(phenotypes.get(img.id), settings))),
         h("span", { class: "rl-area num" }, m?.areaMm2 != null ? h("span", null, fmtNumber(m.areaMm2, 1), h("small", null, " mm²")) : "")));
     const phoneList = h("ul", { class: "result-list" }, grouped
       ? groups.map((g) => h("li", gAttrs(g, "rl-group"), h("div", { class: "rl-group-head" }, groupTitle(g)), h("ul", { class: "rl-items" }, g.items.map(phoneItem))))

@@ -67,6 +67,9 @@ const en = {
   meta_dryingMin: "Drying time", meta_incubationTempC: "Incubation temperature", meta_incubationTimeH: "Incubation time",
   meta_plateDiameterMm: "Plate diameter", meta_strain: "Strain", meta_condition: "Condition",
   meta_bioRep: "Biological replicate", meta_techRep: "Technical replicate",
+  meta_excluded: "Excluded (reason)", short_excluded: "Excluded",
+  metaExcludedHint: "Write why this plate should be left out (contaminated, dropped, wrong plate…). It stays in the list and in the exports, but no longer counts in the comparison, the phenotypes, the kinetics or the group summaries.",
+  excludedBadge: "Excluded", excludedBadgeHint: "Left out of the summaries: {why}",
   assay_swim: "Swim", assay_swarm: "Swarm", assay_twitch: "Twitch", assay_other: "Other",
   m_areaMm2: "Area (mm²)", m_eqDiameterMm: "Equivalent diameter (mm)", m_feretMaxMm: "Max Feret (mm)", m_feretMinMm: "Min Feret (mm)",
   m_perimeterMm: "Perimeter (mm)", m_circularity: "Circularity", m_coveragePct: "Plate covered (%)", m_centroidOffsetMm: "Centroid offset (mm)",
@@ -105,13 +108,21 @@ const en = {
   cmpHowToMark: "No control marked yet. Set the Role of your untreated or vehicle (e.g. DMSO) control plates to “Untreated control” or “Vehicle control”: in the Role column of the results table, on the review page, or for several images at once with Edit metadata. Give each treatment a Condition and each plate its biological replicate.",
   cmpSummary: "{n} control image(s) · {m}", cmpNoControls: "no controls marked",
   cmpMeasure: "Measure", cmp_eqDiameterMm: "Equivalent diameter (mm)", cmp_areaMm2: "Area (mm²)",
+  cmpTest: "Test", cmp_test_unpaired: "Unpaired (Welch)", cmp_test_paired: "Paired by biological replicate",
+  cmpTestHint: "Paired: each biological replicate is compared with its own control of the same day; it needs the biological replicate filled in on both.",
   cmpPairing: "Compare samples with", cmp_pairing_group: "the controls of their group", cmp_pairing_global: "all the controls of the experiment",
   cmpReference: "Reference control", cmp_reference_auto: "Vehicle if present, else untreated", cmp_reference_vehicle: "Vehicle control", cmp_reference_untreated: "Untreated control",
   cmpGroupBy: "A group (with its own control) has the same", cmpGroupRows: "Split the conditions by",
   allImages: "All images", group: "Group", noCondition: "(no condition)", reference: "reference",
   nBio: "n", nTitle: "Biological replicates (plates in brackets; ▣ = complete plates)", meanSd: "Mean ± SD", ci95: "95% CI",
   inhibitionSd: "Inhibition (%) ± SD", inhibitionHint: "(1 − mean / mean of the control) × 100; SD propagated from both SDs",
-  pHolm: "p (Holm)", pHolmHint: "Welch's t-test vs the control, Holm-corrected within the group; hover for the raw p", pRaw: "raw p",
+  pHolm: "p (Holm)", pHolmHint: "t-test vs the control, Holm-corrected within the group; hover for the raw p", pRaw: "raw p",
+  pairedLabel: "paired", nPairsHint: "{n} biological replicate(s) measured in both this condition and its control",
+  noTest_fewReplicates: "Fewer than 2 biological replicates in this condition or in its control.",
+  noTest_allComplete: "Every plate is complete, so all values are the plate size and the test has nothing to compare: the real difference is larger than it looks.",
+  noTest_noVariance: "All the replicates gave exactly the same value, so the test cannot be computed.",
+  noTest_fewPairs: "Fewer than 2 biological replicates are measured in both this condition and its control; fill in the biological replicate, or use the unpaired test.",
+  noTestHint: "No p-value",
   lowNHint: "Fewer than 3 biological replicates", completeHint: "Complete plates: the value is the plate size, a lower bound",
   anovaLine: "One-way ANOVA: F({d1}, {d2}) = {F}, p = {p}", anovaNa: "One-way ANOVA: not enough replicates.",
   plateSize: "plate", plateSizeLine: "Plate size: {v} {u} (complete plates)",
@@ -121,6 +132,11 @@ const en = {
   warnComplete: "{n} plate(s) are complete: their value is the plate size, a lower bound of the real motility, so differences to the control may be underestimated.",
   warnBioMissing: "{c}: some images have no biological replicate, so each counts as a separate one. If some plates are technical repeats of the same culture, fill in the biological replicate column.",
   warnPending: "{n} image(s) not analysed yet are left out: press Analyse to include them.",
+  warnBioNone: "{c}: no plate says which biological replicate it belongs to, so each plate counts as an independent replicate. If these plates come from the same culture, the p-value is too small; fill in the biological replicate column.",
+  warnNoTest: "{c}: no p-value. {why}",
+  warnCensored: "{c}: every plate reached the rim, so its value is the plate size. The real motility is larger, the difference to the control is at least the one shown, and the p-value does not account for it.",
+  warnExcluded: "{n} plate(s) are excluded and left out of every summary; their reason is in the Excluded column and in the exports.",
+  warnSeries: "{n} time series: only the last frame of each one counts, because the frames of a series are the same plate photographed again, not replicates.",
   cmpShape_bars: "bars are means, error bars {err}", cmpShape_dots: "lines are means, error bars {err}",
   cmpShape_box: "boxes show the median and quartiles, whiskers the furthest values within 1.5 × the interquartile range",
   cmpErrNote_sd: "± SD", cmpErrNote_sem: "± SEM", cmpErrNote_ci: "the 95% confidence interval", cmpErrNote_none: "not shown",
@@ -177,12 +193,14 @@ const en = {
   kinetics: "Kinetics", areaVsTime: "Area (mm²) vs time (h)", radiusVsTime: "Equivalent radius √(A/π) (mm) vs time (h)",
   timeH: "Time (h)", eqRadius: "Eq. radius (mm)", rateAreaShort: "mm²/h", rateRadiusShort: "mm/h",
   rateAreaCol: "Rate (mm²/h)", rateRadiusCol: "Rate (mm/h)",
-  fitWindow: "Linear fit window (h)", fitFrom: "from", fitTo: "to", auto: "auto",
+  fitWindow: "Linear fit window (h)", fitAutoLag: "auto: after the lag",
+  fitLagNote: "The fit starts after the lag ({n} frame(s) before it left out). Set “from” by hand to include them.",
+  slopeCi: "95% CI", slopeSe: "SE", fitFrom: "from", fitTo: "to", auto: "auto",
   lagThreshold: "Lag threshold (mm² above the inoculum)", inoculumArea: "Inoculum area (mm²)", inoculumAuto: "first frame",
   statFitArea: "Expansion rate (area)", statFitRadius: "Expansion rate (radius)", statMax: "Maximum rate (frame to frame)",
   statLag: "Lag time", statCoverage: "Time to complete coverage", statFinal: "Final area", r2: "R²",
   statNone: "—", notCovered: "not reached", hUnit: "{v} h", between: "between {a} and {b} h",
-  statsHelp: "Rates are least-squares slopes over the fit window (by default all incomplete frames). Complete frames count as the whole plate. Lag: first time the area exceeds the inoculum by the threshold (interpolated). Coverage: before the first complete frame, extrapolated from the last expansion rate.",
+  statsHelp: "Rates are least-squares slopes over the fit window (by default from the end of the lag to the last incomplete frame, so that flat frames before growth do not lower the rate). Complete frames count as the whole plate. Lag: first time the area exceeds the inoculum by the threshold (interpolated). Coverage: before the first complete frame, extrapolated from the last expansion rate.",
   frames: "Frames", setTimesFromNames: "Times from file names", setTimesFromCapture: "Times from capture time",
   addToSeries: "Add images", addToSeriesTitle: "Add images to this series", removeFromSeries: "Remove from the series",
   noTimesFound: "No time found for {n} image(s): put the time in the file name (e.g. plate1_t05h.jpg) or type the times on the series page.", timesUpdated: "Times updated.",
@@ -192,6 +210,7 @@ const en = {
   kxSeries: "Series", kxRow: "Frame", kxTime: "Time (h)", kxRadius: "Eq. radius (mm)",
   kxRateArea: "Rate area (mm2/h)", kxRateRadius: "Rate radius (mm/h)", kxFitWindow: "Fit window",
   kxFitArea: "Fit rate area (mm2/h)", kxFitAreaR2: "Fit R2 area", kxFitRadius: "Fit rate radius (mm/h)", kxFitRadiusR2: "Fit R2 radius",
+  kxFitAreaCi: "Fit rate area 95% CI", kxFitRadiusCi: "Fit rate radius 95% CI",
   kxMaxArea: "Max rate area (mm2/h)", kxMaxRadius: "Max rate radius (mm/h)", kxLag: "Lag (h)", kxCoverage: "Time to coverage (h)",
   kxSummary: "summary", kxSkipped: "left out: no time or not analysed",
 
@@ -364,23 +383,25 @@ const en = {
     <li><b>Pairing</b>: by default the samples are compared with the controls of their <b>group</b>, the images with the same values of the fields you tick (strain and incubation time by default), so each strain is compared with its own control. Or compare every sample with <b>all the controls</b> of the experiment. With both kinds of controls, the vehicle control is the reference and the untreated control is shown as a condition (the effect of the vehicle itself).</li>
     <li><b>Measure</b>: the equivalent diameter (default, since most papers report zone diameters) or the area.</li>
   </ul>
-  <p><b>Replicates.</b> The statistical unit is the <b>biological replicate</b>: plates of the same condition and biological replicate (technical replicates) are averaged first, and n is the number of biological replicates. An image without a biological replicate counts as one. Treating technical replicates as independent would inflate n and give p-values that are too small.</p>
-  <p><b>Complete plates</b> (the zone reached the rim) count as the plate size (e.g. 90 mm, or its area). This is a lower bound of the real motility: they are drawn as squares, counted in the table (▣) and warned about.</p>
+  <p><b>Replicates.</b> The statistical unit is the <b>biological replicate</b>: plates of the same condition and biological replicate (technical replicates) are averaged first, and n is the number of biological replicates. An image without a biological replicate counts as one, and if <i>no</i> plate of a condition has one the app says so: when those plates come from the same culture, n is too large and the p-value too small. Treating technical replicates as independent has the same effect. <b>Frames of a time series</b> are the same plate photographed again, so only the last frame of each series enters the comparison.</p>
+  <p><b>Paired test.</b> With <b>Test → Paired by biological replicate</b> each replicate is compared with the control of its own replicate (the test runs on the differences), so day-to-day variation between cultures cancels out and a real effect is far easier to see. It only uses the replicates measured in both the condition and its control, and needs the biological replicate filled in on both; with fewer than 2 such pairs the app says so instead of showing a p-value.</p>
+  <p><b>Complete plates</b> (the zone reached the rim) count as the plate size (e.g. 90 mm, or its area). This is a lower bound of the real motility: they are drawn as squares, counted in the table (▣) and warned about. When <i>every</i> plate of a condition is complete, its mean is shown as <b>≥</b> and marked in the export (<code>value_is_lower_bound</code>): the real difference to the control is larger than the test says. If the control is complete as well there is nothing to compare and no p-value is given.</p>
+  <p><b>Leaving a plate out.</b> Write the reason in the <b>Excluded</b> column (or on the review page): contaminated, dropped, wrong plate… The plate stays in the list, crossed out, and in the exports with its reason (<code>excluded_reason</code>), but it no longer counts in the comparison, the phenotypes, the kinetics or the group summaries. Deleting a plate without saying why loses that record; excluding it keeps the experiment honest.</p>
   <p><b>Formulas</b> (per condition, over its n biological replicates x<sub>i</sub>):</p>
   <ul>
     <li>mean x̄ = Σx<sub>i</sub>/n; SD = √(Σ(x<sub>i</sub> − x̄)²/(n − 1)); SEM = SD/√n; 95% CI = x̄ ± t<sub>0.975, n−1</sub>·SEM.</li>
     <li><b>% inhibition</b> = (1 − x̄<sub>T</sub>/x̄<sub>C</sub>) × 100, with SD propagated to first order from both SDs: SD = 100·(x̄<sub>T</sub>/x̄<sub>C</sub>)·√((SD<sub>T</sub>/x̄<sub>T</sub>)² + (SD<sub>C</sub>/x̄<sub>C</sub>)²). Positive values mean less motility than the control. In the results table and exports each image also gets its own % inhibition against the mean of its control.</li>
-    <li><b>Welch's t-test</b> (two-sided, unequal variances) of each condition vs the control: t = (x̄<sub>T</sub> − x̄<sub>C</sub>)/√(s²<sub>T</sub>/n<sub>T</sub> + s²<sub>C</sub>/n<sub>C</sub>), with Welch–Satterthwaite degrees of freedom. It needs at least 2 replicates per condition.</li>
+    <li><b>Welch's t-test</b> (two-sided, unequal variances) of each condition vs the control: t = (x̄<sub>T</sub> − x̄<sub>C</sub>)/√(s²<sub>T</sub>/n<sub>T</sub> + s²<sub>C</sub>/n<sub>C</sub>), with Welch–Satterthwaite degrees of freedom. It needs at least 2 replicates per condition. The <b>paired</b> test instead takes the n differences d<sub>i</sub> = x<sub>T,i</sub> − x<sub>C,i</sub> of the replicates present in both and tests t = d̄/(SD<sub>d</sub>/√n) with n − 1 degrees of freedom.</li>
     <li><b>Multiple comparisons</b>: the p-values of the conditions compared with the same control are corrected with <b>Holm's</b> step-down method (sort them, multiply the k-th smallest by m − k + 1, keep them increasing, cap at 1). It controls the family-wise error rate like Dunnett's test, without assuming equal variances or equal n; it is slightly more conservative. Stars use the corrected p.</li>
     <li><b>One-way ANOVA</b> over the control and the conditions of each group (F, degrees of freedom and p), as an overall test.</li>
   </ul>
-  <p>Fewer than 3 biological replicates, or a group without a control, are warned about. The t and F distributions are computed in the app (incomplete beta function) and checked against SciPy. The comparison is exported as a <b>Comparison</b> sheet of the Excel workbook and as a CSV, with all the numbers above and the replicate values.</p>`,
+  <p>Fewer than 3 biological replicates, a group without a control, and every condition left without a p-value (with the reason) are warned about. The t and F distributions are computed in the app (incomplete beta function) and checked against SciPy. The comparison is exported as a <b>Comparison</b> sheet of the Excel workbook and as a CSV, with all the numbers above, which test was used, and the replicate values.</p>`,
   help_series_title: "Time series and expansion kinetics",
   help_series_html: `<p>To measure how fast a strain spreads, photograph the <b>same plate</b> several times while it grows (for example every 30 min, or every 10 min with a scanner; a swarm usually covers a 9 cm plate in 10–20 h) and group the photos as a <b>series</b>.</p>
   <ul>
     <li><b>Group as series</b> (experiment page): select the photos of one plate. Their time comes from the <b>file names</b> (<code>plate1_t05h.jpg</code>, <code>A-30min.png</code>, <code>_2d</code>), from the <b>capture time</b> of the photos (EXIF, else the file date, relative to the first photo) or from a fixed interval. <b>Detect from file names</b> groups the images whose names differ only by the time. Times can be edited on the series page.</li>
     <li>The <b>overlay</b> registers every frame on its detected plate circle (shift and scale to the last photo), so the outlines of all time points can be compared even if the plate moved a little.</li>
-    <li><b>Kinetics</b>: area and equivalent radius √(A/π) vs time; expansion rate in mm²/h and mm/h as the slope of a linear fit over a window you choose, and frame to frame; maximum rate; <b>lag time</b> (first time the area exceeds the inoculum by a threshold); <b>time to complete coverage</b> (first complete frame, interpolated). Complete frames count as the whole plate.</li>
+    <li><b>Kinetics</b>: area and equivalent radius √(A/π) vs time; expansion rate in mm²/h and mm/h as the slope of a linear fit over a window you choose, and frame to frame; maximum rate; <b>lag time</b> (first time the area exceeds the inoculum by a threshold); <b>time to complete coverage</b> (first complete frame, interpolated). Complete frames count as the whole plate. The fit window starts by default <b>after the lag</b> and ends at the last incomplete frame: the flat frames before growth starts, and the plateau of a covered plate, would both pull the slope down and understate the rate. Set <i>from</i> and <i>to</i> by hand to override it. The rate is shown with its <b>95 % confidence interval</b>, which is also exported.</li>
     <li><b>Kinetics Excel / CSV</b>: one row per frame and a summary row per series.</li>
   </ul>
   <h3>Photographing a series consistently</h3>

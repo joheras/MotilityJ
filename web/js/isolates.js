@@ -101,7 +101,9 @@ export function profileToken(assay, cell, labels = {}) {
 }
 
 // ------------------------------------------------------------------ grouping
-function makeCell(assay, list) {
+function makeCell(assay, all) {
+  // Plates with a reason in meta.excluded (eff.excluded) are left out of the profile.
+  const list = all.filter((e) => isBlank(e.eff?.excluded));
   const analysed = list.filter((e) => e.img.result);
   const diams = analysed.map((e) => e.m?.eqDiameterMm).filter(Number.isFinite);
   const areas = analysed.map((e) => e.m?.areaMm2).filter(Number.isFinite);
