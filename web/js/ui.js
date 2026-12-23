@@ -50,8 +50,8 @@ export function confirmDialog(message, { ok = t("ok"), danger = false, title = n
     title && h("h2", null, title),
     h("p", null, message),
     h("div", { class: "actions dialog-actions" },
-      h("button", { type: "button", onclick: () => close(false) }, t("cancel")),
-      h("button", { type: "submit", class: danger ? "primary danger-fill" : "primary", autofocus: true }, ok)),
+      h("button", { type: "button", onclick: () => close(false), autofocus: danger }, t("cancel")), // Enter must not confirm a deletion
+      h("button", { type: "submit", class: danger ? "primary danger-fill" : "primary", autofocus: !danger }, ok)),
   )).then(Boolean);
 }
 

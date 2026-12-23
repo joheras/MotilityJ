@@ -24,6 +24,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Run the tests (a failure stops the deployment)
+        run: node web/tools/run_tests.mjs
       - name: Regenerate the service worker precache list
         run: python3 web/tools/build_sw.py
       - name: Assemble the site

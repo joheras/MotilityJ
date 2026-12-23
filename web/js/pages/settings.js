@@ -44,10 +44,14 @@ export async function render(view, _params, ctx) {
     persistLine,
     h("div", { class: "actions" },
       h("button", { class: "danger", onclick: async () => {
-        if (await confirmDialog(t("deleteAllConfirm"), { ok: t("deleteAll"), danger: true })) {
-          await db.clearAll();
-          toast(t("deletedAll"), "ok");
-        }
+        try {
+          const { clearLocalData, engine } = await import("../sync-app.js");
+          const synced = (await engine.states()).length > 0;
+          if (await confirmDialog(t("deleteAllConfirm") + (synced ? ` ${t("deleteAllSynced")}` : ""), { ok: t("deleteAll"), danger: true })) {
+            await clearLocalData();
+            toast(t("deletedAll"), "ok");
+          }
+        } catch (e) { showError(e); }
       } }, t("deleteAll"))));
 
   view.replaceChildren(h("div", { class: "page-head" }, h("h1", null, t("settings"))), h("div", { class: "settings-page" }, form, appearanceCard(), await analyzerSection(ctx), phenotypeSettingsSection(ctx), storage));

@@ -82,21 +82,68 @@ function changed(store, id, experimentId, deleted = false, sync = false) {
   for (const cb of changeListeners) { try { cb({ store, id, experimentId, deleted, sync }); } catch (e) { console.error(e); } }
 }
 /** opts.sync: write from js/sync.js (keeps the record's own `modified`). */
+/** opts.expect: the record as js/sync.js read it; nothing is written (false is returned) if it was edited or deleted since. */
 const stamp = (rec, opts) => { if (!opts?.sync) rec.modified = Date.now(); return rec; };
+
+// ------------------------------------------------- records read before someone else changed them
+// A page keeps the record it read while js/sync.js, a batch analysis or another tab may write a newer one. Each
+// record remembers how it was read; saving it writes only what was changed on it and keeps the rest of the newer one.
+const asRead = new WeakMap(); // record -> { modified, fields: { key: JSON } }
+const isBlob = (v) => typeof Blob !== "undefined" && v instanceof Blob;
+const fieldsOf = (rec) => Object.fromEntries(Object.entries(rec).filter(([, v]) => !isBlob(v)).map(([k, v]) => [k, JSON.stringify(v)]));
+function remember(rec) {
+  if (rec) asRead.set(rec, { modified: rec.modified, fields: fieldsOf(rec) });
+  return rec;
+}
+
+/** Brings into `rec` the fields of `cur` (what is stored now) that were not changed on `rec` since it was read. */
+function mergeNewer(rec, cur) {
+  const base = asRead.get(rec);
+  if (!base || !cur || cur.modified === base.modified) return;
+  const now = fieldsOf(rec);
+  for (const k of new Set([...Object.keys(base.fields), ...Object.keys(now), ...Object.keys(cur)])) {
+    if (isBlob(rec[k]) || isBlob(cur[k])) continue; // image bytes do not change after the import
+    if (now[k] === base.fields[k]) {
+      if (cur[k] === undefined) delete rec[k]; else rec[k] = cur[k];
+    } else if (k === "meta" && rec.meta && cur.meta) { // metadata: field by field
+      const was = JSON.parse(base.fields.meta ?? "{}") || {};
+      for (const f of new Set([...Object.keys(was), ...Object.keys(rec.meta), ...Object.keys(cur.meta)])) {
+        if (JSON.stringify(rec.meta[f]) === JSON.stringify(was[f])) rec.meta[f] = cur.meta[f];
+      }
+    }
+  }
+}
+
+/** Writes a record in one transaction; returns false when opts.expect does not hold. */
+async function putRecord(store, rec, normalize, opts) {
+  const written = await run(store, "readwrite", async (tx) => {
+    const os = tx.objectStore(store);
+    if (opts?.expect || (!opts?.sync && asRead.has(rec))) {
+      const cur = normalize(await done(os.get(rec.id)));
+      if (opts?.expect && (!cur || cur.modified !== opts.expect.modified)) return false;
+      if (!opts?.sync) mergeNewer(rec, cur);
+    }
+    await done(os.put(stamp(rec, opts)));
+    return true;
+  });
+  if (written) remember(rec);
+  return written;
+}
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 // ------------------------------------------------------------- experiments
 export async function listExperiments() {
   const all = await run("experiments", "readonly", (tx) => done(tx.objectStore("experiments").getAll()));
-  all.forEach(normalizeExperiment);
+  all.forEach((e) => remember(normalizeExperiment(e)));
   return all.sort((a, b) => b.updated - a.updated);
 }
-export const getExperiment = async (id) => normalizeExperiment(await run("experiments", "readonly", (tx) => done(tx.objectStore("experiments").get(id))));
+export const getExperiment = async (id) => remember(normalizeExperiment(await run("experiments", "readonly", (tx) => done(tx.objectStore("experiments").get(id)))));
 export async function putExperiment(exp, opts) {
-  stamp(exp, opts).uid ??= exp.id;
-  await run("experiments", "readwrite", (tx) => done(tx.objectStore("experiments").put(exp)));
+  exp.uid ??= exp.id;
+  if (!(await putRecord("experiments", exp, normalizeExperiment, opts))) return false;
   changed("experiments", exp.id, exp.id, false, Boolean(opts?.sync));
+  return true;
 }
 
 export async function createExperiment(name) {
@@ -108,8 +155,10 @@ export async function createExperiment(name) {
 }
 
 export async function touchExperiment(id) {
-  const exp = await getExperiment(id);
-  if (exp) { exp.updated = Date.now(); await run("experiments", "readwrite", (tx) => done(tx.objectStore("experiments").put(exp))); }
+  await run("experiments", "readwrite", async (tx) => {
+    const exp = await done(tx.objectStore("experiments").get(id));
+    if (exp) { exp.updated = Date.now(); tx.objectStore("experiments").put(exp); }
+  });
 }
 
 export async function deleteExperiment(id, opts) {
@@ -126,21 +175,36 @@ export async function deleteExperiment(id, opts) {
 // ------------------------------------------------------------------ images
 export async function listImages(experimentId) {
   const all = await run("images", "readonly", (tx) => done(tx.objectStore("images").index("experimentId").getAll(experimentId)));
-  all.forEach(normalizeImage);
+  all.forEach((i) => remember(normalizeImage(i)));
   return all.sort((a, b) => a.added - b.added || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
-export const getImage = async (id) => normalizeImage(await run("images", "readonly", (tx) => done(tx.objectStore("images").get(id))));
+export const getImage = async (id) => remember(normalizeImage(await run("images", "readonly", (tx) => done(tx.objectStore("images").get(id)))));
+/** Saves an image. If it changed since `img` was read, only the fields changed on `img` are written and the
+ *  newer values of the others are brought into `img`. */
 export async function putImage(img, opts) {
-  await run("images", "readwrite", (tx) => done(tx.objectStore("images").put(stamp(img, opts))));
+  if (!(await putRecord("images", img, normalizeImage, opts))) return false;
   changed("images", img.id, img.experimentId, false, Boolean(opts?.sync));
+  return true;
+}
+/** Brings what is stored now into an image read before (no unsaved changes on it). False when it no longer exists. */
+export async function refreshImage(img) {
+  const cur = await getImage(img.id);
+  if (!cur) return false;
+  for (const k of Object.keys(img)) if (!(k in cur)) delete img[k];
+  Object.assign(img, cur);
+  remember(img);
+  return true;
 }
 export async function deleteImage(id, opts) {
   const experimentId = await run("images", "readwrite", async (tx) => {
     const img = await done(tx.objectStore("images").get(id));
+    if (opts?.expect && img && img.modified !== opts.expect.modified) return false;
     tx.objectStore("images").delete(id);
     return img?.experimentId;
   });
+  if (experimentId === false) return false;
   changed("images", id, experimentId, true, Boolean(opts?.sync));
+  return true;
 }
 
 // ------------------------------------------------------------------ series
@@ -179,6 +243,7 @@ export async function getSettings() {
 export const saveSettings = (value) =>
   run("settings", "readwrite", (tx) => done(tx.objectStore("settings").put({ key: "settings", value })));
 
+/** Only the local data: use clearLocalData() of js/sync-app.js, or the next synchronisation takes it as deletions. */
 export async function clearAll() {
   await run(["experiments", "images", "series"], "readwrite", (tx) => {
     tx.objectStore("experiments").clear();

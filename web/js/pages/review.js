@@ -171,14 +171,41 @@ export async function render(view, { expId, imageId }, ctx) {
   async function save() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    img.result = clone(result);
-    img.notes = notesEl.value;
+    const mine = { result: clone(result), notes: notesEl.value };
+    Object.assign(img, mine);
     try {
-      await db.putImage(img);
+      await db.putImage(img); // brings into img what changed elsewhere since it was read
+      adopt(mine);
       await db.touchExperiment(expId);
       savedEl.textContent = t("saved");
     } catch (e) { showError(e); }
   }
+
+  // The image may be written by the Drive synchronisation or another tab while it is open here.
+  const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  /** Shows what img holds now where the page still shows `shown` (anything edited since then stays). */
+  function adopt(shown) {
+    let news = false;
+    if (!sameJson(img.result, shown.result) && sameJson(result, shown.result)) {
+      pushUndo(snapshot());
+      result = clone(img.result);
+      samSeq++;
+      drawOverlay();
+      updatePanel();
+      news = true;
+    }
+    if ((img.notes || "") !== (shown.notes || "") && notesEl.value === (shown.notes || "")) { notesEl.value = img.notes || ""; news = true; }
+    if (news) toast(t("imageUpdated"));
+    return news;
+  }
+  const offChange = db.onChange(async ({ store, id, deleted, sync }) => {
+    if (store !== "images" || id !== imageId || deleted || !sync) return;
+    if (saveTimer || gesture) return; // being edited: save() merges
+    const shown = { result: clone(result), notes: notesEl.value }, meta = clone(img.meta);
+    try { if (!(await db.refreshImage(img))) return; } catch (e) { console.error(e); return; }
+    adopt(shown);
+    if (!sameJson(meta, img.meta)) { metaBox.replaceChildren(...metaContent()); updateArea(); }
+  });
 
   // ------------------------------------------------------------- pointers
   const pointers = new Map();
@@ -513,6 +540,10 @@ export async function render(view, { expId, imageId }, ctx) {
   const dm = deepMotilityTool({ img, svg, settings: ctx.settings, getResult: () => result,
     apply: (r) => { pushUndo(snapshot()); result = r; drawOverlay(); updatePanel(); scheduleSave(); } });
 
+  const metaContent = () => [h("summary", null, h("h3", null, t("imageMetadata"))),
+    imageMetaFields(img, exp, ctx.settings, (key, v) => { img.meta = { ...img.meta, [key]: v }; updateArea(); scheduleSave(); })];
+  const metaBox = h("details", { class: "meta-box", open: true }, metaContent());
+
   const panel = h("div", { class: "panel" },
     h("div", { class: "section-head" }, h("h2", { class: "file-title", title: img.name }, img.name), savedEl),
     statusEl,
@@ -531,8 +562,7 @@ export async function render(view, { expId, imageId }, ctx) {
     h("div", { class: "btn-row" }, undoBtn, redoBtn, h("button", { onclick: reanalyse }, "⟳ ", result ? t("reanalyse") : t("analyse"))),
     dm.element,
     h("label", null, t("colNotes"), notesEl),
-    h("details", { class: "meta-box", open: true }, h("summary", null, h("h3", null, t("imageMetadata"))),
-      imageMetaFields(img, exp, ctx.settings, (key, v) => { img.meta = { ...img.meta, [key]: v }; updateArea(); scheduleSave(); })),
+    metaBox,
     nav);
 
   const legend = h("div", { class: "legend" },
@@ -566,6 +596,7 @@ export async function render(view, { expId, imageId }, ctx) {
   if (!result) toast(t("notAnalysedHint"));
 
   return () => {
+    offChange();
     document.removeEventListener("keydown", onKey);
     window.removeEventListener("resize", onResize);
     if (saveTimer) save();

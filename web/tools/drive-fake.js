@@ -97,7 +97,8 @@ export class FakeDrive {
     const one = /^\/drive\/v3\/files\/([^/]+)$/.exec(path);
     if (one) {
       const f = this.files.get(decodeURIComponent(one[1]));
-      if (!f || f.trashed || (this.visible && !this.visible(f))) return notFound();
+      if (!f || (this.visible && !this.visible(f))) return notFound();
+      if (f.trashed) return method === "GET" && url.searchParams.get("alt") !== "media" ? json({ ...this.pub(f), trashed: true }) : notFound();
       if (method === "DELETE") { this.files.delete(f.id); return new Response(null, { status: 204 }); }
       if (method === "GET" && url.searchParams.get("alt") === "media") return new Response(f.content, { headers: { "Content-Type": f.mimeType } });
       if (method === "GET") return json(this.pub(f));

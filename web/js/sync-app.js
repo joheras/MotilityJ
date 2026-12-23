@@ -62,7 +62,14 @@ const store = {
   saveGlobal: (g) => tx("readwrite", (s) => s.put({ ...g, uid: GLOBAL })),
 };
 
-export const engine = createSyncEngine({ rest: drive.rest, store, device: drive.rest.deviceName() });
+// One synchronisation at a time in this browser, whatever the number of tabs (they share the data and the state).
+const lock = (fn) => (navigator.locks ? navigator.locks.request("motilityj-sync", fn) : fn());
+
+export const engine = createSyncEngine({ rest: drive.rest, store, device: drive.rest.deviceName(), lock });
+
+/** Deletes every experiment of this browser and forgets their synchronisation, so that nothing is deleted from
+ *  Google Drive or from other computers. */
+export const clearLocalData = () => engine.forgetAll(db.clearAll);
 
 // ------------------------------------------------------------------ run state and triggers
 let timer = 0;

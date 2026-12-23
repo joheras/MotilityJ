@@ -53,9 +53,16 @@
 //   engine.share(uid, email, role, message) / engine.listShares(uid) / engine.unshare(uid, permissionId)
 //   engine.restoreConflict(uid, index) / engine.dismissConflicts(uid)
 //   engine.markPending(expId)
+//   engine.forgetAll(clear)                -> "delete all data" of this browser: forgets every state, then clear()
 //
-// store adapter: listExperiments, getExperiment, putExperiment(exp, {sync}), deleteExperiment(id, {sync}), listImages,
-//   putImage(img, {sync}), deleteImage(id, {sync}), listSeries, putSeries(s, {sync}), deleteSeries(id, {sync}), newId,
+// Deletions: an image or experiment is deleted here only when Drive says so (a tombstone, or `deleted` in
+// experiment.json). Files that are simply gone, or a folder in the Drive trash, never delete local data.
+// Local records may be edited while a run is downloading: writes pass the record that was read (`expect`), and one
+// edited since is left alone for the next run.
+// Several tabs share the stored states: every run takes `lock` and reads them again first.
+//
+// store adapter: listExperiments, getExperiment, putExperiment(exp, {sync, expect}), deleteExperiment(id, {sync}), listImages,
+//   putImage(img, {sync, expect}) and deleteImage(id, {sync, expect}) -> false if not as expected, listSeries, putSeries(s, {sync}), deleteSeries(id, {sync}), newId,
 //   getSettings?, mergeRuleSets?(remoteRuleSets),
 //   loadStates() -> state[], saveState(state), removeState(uid), loadGlobal(), saveGlobal(g)
 
@@ -94,7 +101,7 @@ export function experimentData(exp, series) {
 function strip0(s) { const { experimentId, modified, ...rest } = s; return rest; }
 const blobSig = (b) => (b ? `${b.type}:${b.size}` : "");
 const json = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const MAX_REPLACED = 20;
+const MAX_REPLACED = 200, MAX_REPLACED_ITEM = 5; // replaced versions kept: per experiment, and of one image
 export const BUNDLE_MIME = "application/vnd.motilityj+json";
 const BUNDLE_FORMAT = "motilityj-bundle";
 
@@ -115,7 +122,7 @@ const extOf = (type) => (/png/.test(type) ? "png" : /webp/.test(type) ? "webp" :
 const lastEdit = (exp, series) => Math.max(exp?.modified || 0, ...series.map((s) => s.modified || 0));
 
 // ------------------------------------------------------------------ engine
-export function createSyncEngine({ rest, store, device = "browser", now = () => Date.now() }) {
+export function createSyncEngine({ rest, store, device = "browser", now = () => Date.now(), lock = (fn) => fn() }) {
   // Canonical (normalised, JSON-safe) content: what is hashed, uploaded and compared on every device.
   const normImg = store.normalizeImage || ((x) => x);
   const normExp = store.normalizeExperiment || ((x) => x);
@@ -125,23 +132,34 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     const e = json(d.exp);
     return { exp: strip(json(normExp(e) || e)), series: json(d.series) };
   };
-  const replaced = (st, entry) => { st.conflicts.push(entry); if (st.conflicts.length > MAX_REPLACED) st.conflicts.splice(0, st.conflicts.length - MAX_REPLACED); };
+  const replaced = (st, entry) => {
+    st.conflicts.push(entry);
+    const same = st.conflicts.filter((c) => c.kind === entry.kind && c.id === entry.id);
+    if (same.length > MAX_REPLACED_ITEM) st.conflicts.splice(st.conflicts.indexOf(same[0]), 1);
+    if (st.conflicts.length > MAX_REPLACED) st.conflicts.splice(0, st.conflicts.length - MAX_REPLACED);
+  };
   let states = null; // Map uid -> state
   let global = null;
   let expFolder = null;
   const listeners = new Set();
   let running = null, rerun = false;
 
-  async function load() {
-    if (states) return;
-    states = new Map((await store.loadStates()).map((s) => [s.uid, s]));
-    global = { syncAll: true, lastSync: 0, invites: [], dismissedInvites: [], ...(await store.loadGlobal() || {}) };
+  let writes = 0; // state writes of this tab, to notice one made while reading
+  async function reload(inRun = false) {
+    let n, list, g;
+    do { n = writes; list = await store.loadStates(); g = await store.loadGlobal(); } while (n !== writes);
+    if (states && running && !inRun) return; // a run started meanwhile: it works on its own objects
+    states = new Map(list.map((s) => [s.uid, s]));
+    global = { syncAll: true, lastSync: 0, invites: [], dismissedInvites: [], ...(g || {}) };
     // Sync all became the default: turn it on unless the user switched it off on purpose.
     if (!global.syncAllChosen) global.syncAll = true;
   }
+  /** The states as stored (another tab may have changed them), or those of the run going on in this tab. */
+  const load = async () => { if (!states || !running) await reload(); };
+  const saveGlobal = () => { writes++; return store.saveGlobal(global); };
   const emit = () => { for (const cb of listeners) { try { cb(); } catch (e) { console.error(e); } } };
-  async function save(st) { states.set(st.uid, st); await store.saveState(st); emit(); }
-  async function drop(uid) { states.delete(uid); await store.removeState(uid); emit(); }
+  async function save(st) { writes++; states.set(st.uid, st); await store.saveState(st); emit(); }
+  async function drop(uid) { writes++; states.delete(uid); await store.removeState(uid); emit(); }
   const blank = (uid, extra) => ({ uid, expId: null, enabled: true, folderId: null, role: "owner", shared: false,
     status: "pending", error: "", lastSync: 0, exp: null, items: {}, tombstones: {}, conflicts: [], missing: 0, ...extra });
 
@@ -182,21 +200,29 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     }
 
     const files = await listFolder(st.folderId);
+    if (st.exp && !files.some((f) => f.appProperties?.k === "exp") && (await rest.getFile(st.folderId, "id,trashed")).trashed) {
+      throw Object.assign(new Error("The folder of this experiment is in the Google Drive trash. Nothing was deleted here: restore the folder in Google Drive, or stop synchronising the experiment."), { kind: "trashed" });
+    }
     const bundleFile = files.find((f) => f.appProperties?.mj === "bundle");
-    if (local && st.role === "owner" && bundleFile) await mergeBundleEdits(st, local, bundleFile); // recipients' edits
+    const wasHere = Boolean(local);
+    if (wasHere && st.role === "owner" && bundleFile) await mergeBundleEdits(st, local, bundleFile); // recipients' edits
     const docFile = files.find((f) => f.appProperties?.k === "exp");
     let doc = null; // remote experiment.json, read only when it changed since the base
     if (docFile && (!st.exp || st.exp.version !== docFile.version || st.exp.fileId !== docFile.id)) doc = await readJson(docFile.id);
     if (!docFile && !local) { st.status = "access"; st.missing = 1; return "access"; } // shared folder whose files the app cannot see yet
 
+    let revived = false;
     if (doc?.deleted) {
-      const edited = local && st.role !== "reader" && hashOf(await localExpData(local)) !== st.exp?.hash;
+      const edited = local && st.role !== "reader" && (hashOf(await localExpData(local)) !== st.exp?.hash
+        || (await store.listImages(local.id)).some((i) => hashOf(canonImg(i)) !== st.items[i.id]?.hash));
       if (!edited) {
         if (local) await store.deleteExperiment(local.id, { sync: true });
         await drop(st.uid);
         return "deleted";
       }
       doc = { ...doc, deleted: false }; // edited here after it was deleted elsewhere: an edit beats a deletion
+      revived = true;
+      await rest.patch(st.folderId, { appProperties: { deleted: null } });
     }
 
     // New on this device: create the local experiment from Drive.
@@ -210,7 +236,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       st.exp = { fileId: docFile.id, version: docFile.version, hash: hashOf(await localExpData(local)) };
     }
 
-    let docDirty = !docFile;
+    let docDirty = !docFile || revived;
     const tombs = { ...st.tombstones, ...(doc?.tombstones || {}) };
 
     // ---- experiment fields + series
@@ -222,8 +248,14 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     const remoteData = doc ? (() => { const e = json(doc.exp || {}); return { exp: strip(json(normExp(e) || e)), series: json(doc.series || []) }; })() : null;
     const remoteHash = remoteData ? hashOf(remoteData) : base;
     const remoteChanged = remoteData && remoteHash !== base;
+    let syncedHash = localHash; // what this device and Drive agree on after this run, unless experiment.json is written
     if (remoteChanged && (!localChanged || !writer)) {
-      await applyExp(local, series, remoteData, doc.modified);
+      if (localChanged && localHash !== remoteHash) replaced(st, { kind: "experiment", id: st.uid, name: local.name, at: now(), kept: "remote", device: doc.device || "", lost: localData });
+      if (await applyExp(local, series, remoteData, doc.modified)) syncedHash = remoteHash;
+      else { // edited here while experiment.json was being read: same as edited on both sides
+        replaced(st, { kind: "experiment", id: st.uid, name: local.name, at: now(), kept: "local", device: doc.device || "", lost: remoteData });
+        docDirty = true;
+      }
     } else if (localChanged && remoteChanged && remoteHash !== localHash) {
       // Edited here and in Drive: this device's version wins; the Drive one is kept quietly.
       replaced(st, { kind: "experiment", id: st.uid, name: local.name, at: now(), kept: "local", device: doc.device || "", lost: remoteData });
@@ -291,11 +323,12 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const file = await writeDoc(st, docFile, out);
       st.exp = { fileId: file.id, version: file.version, hash: hashOf(finalData) };
     } else if (docFile) {
-      st.exp = { fileId: docFile.id, version: docFile.version, hash: writer ? hashOf(finalData) : (remoteData ? hashOf(remoteData) : st.exp?.hash) };
+      st.exp = { fileId: docFile.id, version: docFile.version, hash: writer ? syncedHash : (remoteData ? hashOf(remoteData) : st.exp?.hash) };
     }
     st.pending = pending;
     if (st.role === "owner" && (st.shareBundle || bundleFile)) {
       const cur = await store.getExperiment(local.id);
+      if (cur && !wasHere && bundleFile) await mergeBundleEdits(st, cur, bundleFile); // just brought from the folder
       if (cur) await writeOwnerBundle(st, cur, bundleFile);
     }
     return pending ? "pending" : "ok";
@@ -304,28 +337,29 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
   async function localExpData(local) { return canonExpData(local, await store.listSeries(local.id)); }
 
   async function applyExp(local, series, remote, modified) {
-    const { id, uid, updated } = local;
+    const { id, uid } = local, read = { modified: local.modified };
     for (const k of Object.keys(local)) delete local[k];
     Object.assign(local, remote.exp, { id, uid, updated: now(), modified: modified || now() });
-    await store.putExperiment(local, { sync: true });
+    if ((await store.putExperiment(local, { sync: true, expect: read })) === false) return false;
     const want = new Map(remote.series.map((s) => [s.id, s]));
     for (const s of series) if (!want.has(s.id)) await store.deleteSeries(s.id, { sync: true });
     for (const s of remote.series) {
       const cur = series.find((x) => x.id === s.id);
       if (!cur || hashOf(strip0(cur)) !== hashOf(s)) await store.putSeries({ ...s, experimentId: id, modified: modified || 0 }, { sync: true });
     }
-    void updated;
+    return true;
   }
 
   async function syncImage(st, exp, uid, L, R, B, parts, tombs, writer) {
     const conflict = (kept, lost, otherDevice) => replaced(st, { kind: "image", id: uid, name: (L?.name || lost?.name || uid), at: now(), kept, device: otherDevice || "", lost });
     const hashRec = (rec) => hashOf(canonImg(rec.data));
+    const pull = async (rec) => ((await pullImage(st, exp, uid, rec, parts, L)) ? "ok" : "pending"); // pending: edited meanwhile
 
     if (L && !B) {
       if (R) { // the same image on both sides without a base (e.g. sync re-enabled): adopt, or this device's version
         const rec = await readJson(R.rec.id);
         if (hashRec(rec) === hashOf(canonImg(L))) { st.items[uid] = baseOf(L, parts); return "ok"; }
-        if (!writer) { await pullImage(st, exp, uid, rec, parts, L); return "ok"; }
+        if (!writer) { conflict("remote", canonImg(L), rec.device); return pull(rec); }
         conflict("local", rec.data, rec.device);
         await pushImage(st, uid, L, parts);
         return "ok";
@@ -337,15 +371,21 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     if (L && B && !R) { // removed from Drive
       const edited = hashOf(canonImg(L)) !== B.hash; // edited here since the last sync: an edit beats a deletion
       if (edited && writer) { await pushImage(st, uid, L, {}); return "untomb"; }
-      await store.deleteImage(uid, { sync: true });
+      if (!tombs[uid]) { // no one deleted it in MotilityJ: its files were removed from Drive by hand, or a deletion is under way
+        if (!writer) return "ok";
+        if (!B.gone) { B.gone = now(); return "pending"; }
+        await pushImage(st, uid, L, {});
+        return "pushedNew";
+      }
+      if (!writer && edited) conflict("remote", canonImg(L), "");
+      if ((await store.deleteImage(uid, { sync: true, expect: L })) === false) return "pending";
       delete st.items[uid];
       return "ok";
     }
     if (!L && B) { // deleted on this device
       if (R && R.rec.version !== B.rec?.version) { // edited elsewhere since: an edit beats a deletion
         const rec = await readJson(R.rec.id);
-        await pullImage(st, exp, uid, rec, parts, null);
-        return "ok";
+        return pull(rec);
       }
       delete st.items[uid];
       if (!writer) return "ok";
@@ -361,6 +401,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       return tombs[uid] ? "untomb" : "ok";
     }
     if (L && B && R) {
+      delete B.gone;
       const localChanged = hashOf(canonImg(L)) !== B.hash;
       const remoteChanged = R.rec.version !== B.rec?.version || R.rec.id !== B.rec?.fileId;
       const blobChanged = blobSig(L.blob) !== B.blob?.sig || blobSig(L.thumb) !== (B.thumb?.sig || "");
@@ -373,7 +414,9 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
         return "ok";
       }
       const rec = await readJson(R.rec.id);
-      if (!localChanged || !writer || hashRec(rec) === hashOf(canonImg(L))) { await pullImage(st, exp, uid, rec, parts, L); return "ok"; }
+      const same = hashRec(rec) === hashOf(canonImg(L));
+      if (!writer && localChanged && !same) conflict("remote", canonImg(L), rec.device);
+      if (!localChanged || !writer || same) return pull(rec);
       conflict("local", rec.data, rec.device); // edited here and in Drive: this device's version wins
       await pushImage(st, uid, L, parts);
       return "ok";
@@ -419,7 +462,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     if (needBlob) blob = await rest.download(parts.blob.id);
     if (parts.thumb && (!thumb || B.thumb?.fileId !== parts.thumb.id)) thumb = await rest.download(parts.thumb.id);
     const img = { ...rec.data, id: uid, experimentId: exp.id, blob, thumb: thumb || null, modified: rec.modified || 0 };
-    await store.putImage(img, { sync: true });
+    if ((await store.putImage(img, { sync: true, ...(L ? { expect: L } : {}) })) === false) return false;
     const back = (store.getImage && (await store.getImage(uid))) || img; // normalised as the next sync will read it
     st.items[uid] = {
       hash: hashOf(canonImg(back)),
@@ -427,6 +470,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       blob: parts.blob ? { fileId: parts.blob.id, sig: blobSig(blob), version: parts.blob.version } : null,
       thumb: parts.thumb ? { fileId: parts.thumb.id, sig: blobSig(thumb) } : null,
     };
+    return true;
   }
 
   // ---------------------------------------------------------------- single-file shared experiments
@@ -442,11 +486,15 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
   const remoteContentHash = (b) => hashOf({ e: expHashOf({ exp: b.exp, series: b.series }),
     i: (b.images || []).map((i) => [i.uid, hashOf(i.data), packedSig(i.blob), packedSig(i.thumb)]).sort((a, b2) => a[0].localeCompare(b2[0])) });
   const baseOfBundle = (b, fileId, version) => ({ fileId, version, hash: remoteContentHash(b), exp: expHashOf({ exp: b.exp, series: b.series }),
-    items: Object.fromEntries((b.images || []).map((i) => [i.uid, hashOf(i.data)])) });
+    items: itemsOf(b), owner: ownerBase(b) });
+  const itemsOf = (b) => Object.fromEntries((b.images || []).map((i) => [i.uid, hashOf(i.data)]));
+  /** Hashes of the owner's version that the file derives from: a recipient's edits are the differences with it. */
+  const ownerBase = (b) => b.base || { exp: expHashOf({ exp: b.exp, series: b.series }), items: itemsOf(b) };
 
   async function buildBundle(st, local, { ed, imgs }) {
     const pack = async (blob) => (blob ? { type: blob.type, size: blob.size, b64: await blobToB64(blob) } : null);
-    return { format: BUNDLE_FORMAT, version: 1, uid: st.uid, name: local.name, modified: now(), device, exp: ed.exp, series: ed.series,
+    return { format: BUNDLE_FORMAT, version: 1, uid: st.uid, name: local.name, modified: now(), device, role: st.role,
+      ...(st.role === "owner" ? {} : { base: st.bundle?.owner || (st.bundle && { exp: st.bundle.exp, items: st.bundle.items }) }), exp: ed.exp, series: ed.series,
       images: await Promise.all(imgs.map(async (i) => ({ uid: i.id, data: canonImg(i), modified: i.modified || 0, blob: await pack(i.blob), thumb: await pack(i.thumb) }))) };
   }
   async function uploadBundle(st, fileId, local, bundle) {
@@ -468,6 +516,8 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
     const content = await localContent(local);
     const h = localContentHash(content);
     if (bundleFile && st.bundle?.fileId === bundleFile.id && st.bundle.hash === h) return;
+    // Written by a recipient since this run read it: the next run merges it first.
+    if (bundleFile && (await rest.getFile(bundleFile.id, "id,version")).version !== st.bundle?.version) return;
     const bundle = await buildBundle(st, local, content);
     const f = await uploadBundle(st, bundleFile?.id, local, bundle);
     st.bundle = baseOfBundle(bundle, f.id, f.version);
@@ -478,10 +528,18 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
   async function applyBundle(st, local, b, base, { localWins, asSync }) {
     const opts = asSync ? { sync: true } : undefined;
     const series = await store.listSeries(local.id);
-    const lExp = expHashOf(canonExpData(local, series)), rExp = expHashOf({ exp: b.exp, series: b.series });
+    const lData = canonExpData(local, series);
+    const lExp = expHashOf(lData), rExp = expHashOf({ exp: b.exp, series: b.series });
+    // Edited on both sides: the version that is not kept stays available in the sync dialog.
+    const lose = (kind, id, name, mine, theirs) => replaced(st, { kind, id, name, at: now(), kept: localWins ? "local" : "remote", device: b.device || "", lost: localWins ? theirs : mine });
+    if (base && lExp !== rExp && rExp !== base.exp && lExp !== base.exp) lose("experiment", st.uid, local.name, lData, { exp: b.exp, series: b.series });
     if (lExp !== rExp && rExp !== base?.exp && (!localWins || lExp === base?.exp)) {
-      await applyExp(local, series, { exp: b.exp, series: b.series }, b.modified);
-      if (!asSync) await store.putExperiment(await store.getExperiment(local.id)); // stamp as a local edit
+      const applied = await applyExp(local, series, { exp: b.exp, series: b.series }, b.modified);
+      if (applied && !asSync) { // stamp as a local edit
+        const cur = await store.getExperiment(local.id);
+        await store.putExperiment(cur);
+        local.modified = cur.modified;
+      }
     }
     const imgs = new Map((await store.listImages(local.id)).map((i) => [i.id, i]));
     const seen = new Set();
@@ -498,27 +556,37 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const blobDiff = packedSig(r.blob) !== blobSig(L.blob);
       if (lh === rh && !blobDiff) continue;
       if (rh === bh && !blobDiff) continue; // only changed here: keep (a writer sends it back)
+      if (bh !== undefined && lh !== bh && lh !== rh) lose("image", r.uid, L.name || r.uid, canonImg(L), r.data);
       if (localWins && bh !== undefined && lh !== bh) continue; // edited here since: this computer's version wins
       await store.putImage({ ...r.data, id: r.uid, experimentId: local.id,
         blob: blobDiff && r.blob ? b64ToBlob(r.blob.b64, r.blob.type) : L.blob, thumb: blobDiff && r.thumb ? b64ToBlob(r.thumb.b64, r.thumb.type) : L.thumb,
-        ...(asSync ? { modified: r.modified || 0 } : {}) }, opts);
+        ...(asSync ? { modified: r.modified || 0 } : {}) }, { ...opts, expect: L });
     }
     for (const [uid, L] of imgs) { // in the last version read but not any more: deleted there
       if (seen.has(uid) || base?.items?.[uid] === undefined) continue;
       if (localWins && hashOf(canonImg(L)) !== base.items[uid]) continue; // edited here: an edit beats a deletion
-      await store.deleteImage(uid, opts);
+      await store.deleteImage(uid, { ...opts, expect: L });
     }
   }
 
   /** Owner: merges into the experiment what recipients with edit rights wrote into the shared file. */
   async function mergeBundleEdits(st, local, bundleFile) {
-    if (!st.bundle || st.bundle.fileId !== bundleFile.id) { // first look from this device: adopt it as the base
-      if (st.bundle?.version !== bundleFile.version) st.bundle = baseOfBundle(await readBundle(bundleFile.id), bundleFile.id, bundleFile.version);
+    if (!st.bundle || st.bundle.fileId !== bundleFile.id) { // first look from this device
+      const b = await readBundle(bundleFile.id);
+      if (b.base) await applyBundle(st, local, b, b.base, { localWins: true, asSync: false }); // last written by a recipient
+      else if (b.role !== "owner") { // written by an earlier version of the app: who changed what is not known
+        const mine = new Map((await store.listImages(local.id)).map((i) => [i.id, hashOf(canonImg(i))]));
+        for (const r of b.images || []) if (mine.has(r.uid) && mine.get(r.uid) !== hashOf(r.data)) {
+          replaced(st, { kind: "image", id: r.uid, name: r.data?.name || r.uid, at: now(), kept: "local", device: b.device || "", lost: r.data });
+        }
+      }
+      st.bundle = baseOfBundle(b, bundleFile.id, bundleFile.version);
+      if (b.base) st.bundle.hash = ""; // rewritten at the end of this sync
       return;
     }
     if (st.bundle.version === bundleFile.version) return;
     const b = await readBundle(bundleFile.id);
-    if (b.device !== device) await applyBundle(st, local, b, st.bundle, { localWins: true, asSync: false });
+    await applyBundle(st, local, b, st.bundle, { localWins: true, asSync: false }); // nothing to do if this device wrote it
     st.bundle = { ...baseOfBundle(b, bundleFile.id, bundleFile.version), hash: "" }; // rewritten at the end of this sync
   }
 
@@ -617,7 +685,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       if (r === "error") report.errors++; else report.synced++;
     }
     global.lastSync = now();
-    await store.saveGlobal(global);
+    await saveGlobal();
     emit();
     return report;
   }
@@ -647,7 +715,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
   /** Runs fn exclusively; a call while a run is going on schedules one more full run after it. */
   function exclusive(fn) {
     if (running) { rerun = true; return running; }
-    running = (async () => fn())().finally(() => {
+    running = (async () => lock(async () => { await reload(true); return fn(); }))().finally(() => {
       running = null;
       if (rerun) { rerun = false; exclusive(runAll).catch(() => {}); }
     });
@@ -675,7 +743,23 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const st = states.get(uid);
       if (st) { st.enabled = false; st.status = "off"; await save(st); }
     },
-    async setSyncAll(on) { await load(); global.syncAll = Boolean(on); global.syncAllChosen = true; await store.saveGlobal(global); emit(); },
+    async setSyncAll(on) { await load(); global.syncAll = Boolean(on); global.syncAllChosen = true; await saveGlobal(); emit(); },
+    /** "Delete all data" of this browser. Without the states, the missing experiments are not taken as deletions.
+     *  Sync all is switched off if something was synchronised, or everything would come back at once. */
+    async forgetAll(clear) {
+      while (running) await running.catch(() => {});
+      return exclusive(async () => {
+        const had = states.size > 0;
+        for (const uid of [...states.keys()]) await drop(uid);
+        if (had) { global.syncAll = false; global.syncAllChosen = true; }
+        global.invites = [];
+        await saveGlobal();
+        await clear();
+        rerun = false;
+        emit();
+        return had;
+      });
+    },
     async invites() { await load(); return [...(global.invites || [])]; },
     /** Adds an experiment shared with this account and synchronises it. Returns its state. */
     async acceptInvite(folderId) {
@@ -683,7 +767,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       const inv = (global.invites || []).find((i) => i.folderId === folderId);
       const st = inv?.kind === "bundle" ? await this.addBundle(folderId) : await this.addShared(folderId);
       global.invites = (global.invites || []).filter((i) => i.folderId !== folderId);
-      await store.saveGlobal(global);
+      await saveGlobal();
       await exclusive(async () => { const cur = states.get(st.uid); if (cur) await runOne(cur); });
       emit();
       return states.get(st.uid) ?? st;
@@ -692,7 +776,7 @@ export function createSyncEngine({ rest, store, device = "browser", now = () => 
       await load();
       global.invites = (global.invites || []).filter((i) => i.folderId !== folderId);
       global.dismissedInvites = [...new Set([...(global.dismissedInvites || []), folderId])].slice(-200);
-      await store.saveGlobal(global);
+      await saveGlobal();
       emit();
     },
     async getGlobal() { await load(); return { ...global }; },
@@ -808,13 +892,14 @@ export function memoryStore() {
   const m = { experiments: new Map(), images: new Map(), series: new Map(), states: new Map(), global: null, settings: {} };
   let n = 0;
   const clone = (x) => (x ? { ...x } : x);
+  const asExpected = (cur, opts) => !opts?.expect || cur?.modified === opts.expect.modified;
   const stampIt = (rec, opts) => { if (!opts?.sync) rec.modified = Date.now() + (n++) * 1e-3; return rec; };
   return {
     _m: m,
     newId: () => `id-${Math.random().toString(36).slice(2)}-${++n}`,
     listExperiments: async () => [...m.experiments.values()].map(clone),
     getExperiment: async (id) => clone(m.experiments.get(id)),
-    putExperiment: async (e, opts) => { e.uid ??= e.id; m.experiments.set(e.id, stampIt({ ...e }, opts)); e.modified = m.experiments.get(e.id).modified; },
+    putExperiment: async (e, opts) => { if (!asExpected(m.experiments.get(e.id), opts)) return false; e.uid ??= e.id; m.experiments.set(e.id, stampIt({ ...e }, opts)); e.modified = m.experiments.get(e.id).modified; },
     deleteExperiment: async (id) => {
       m.experiments.delete(id);
       for (const [k, v] of m.images) if (v.experimentId === id) m.images.delete(k);
@@ -822,8 +907,8 @@ export function memoryStore() {
     },
     listImages: async (expId) => [...m.images.values()].filter((i) => i.experimentId === expId).map(clone),
     getImage: async (id) => clone(m.images.get(id)),
-    putImage: async (img, opts) => { m.images.set(img.id, stampIt({ ...img }, opts)); },
-    deleteImage: async (id) => { m.images.delete(id); },
+    putImage: async (img, opts) => { if (!asExpected(m.images.get(img.id), opts)) return false; m.images.set(img.id, stampIt({ ...img }, opts)); },
+    deleteImage: async (id, opts) => { if (!asExpected(m.images.get(id), opts)) return false; m.images.delete(id); },
     listSeries: async (expId) => [...m.series.values()].filter((s) => s.experimentId === expId).map(clone),
     putSeries: async (s, opts) => { m.series.set(s.id, stampIt({ ...s }, opts)); },
     deleteSeries: async (id) => { m.series.delete(id); },

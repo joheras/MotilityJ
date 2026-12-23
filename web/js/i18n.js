@@ -208,6 +208,8 @@ const en = {
   persistGranted: "The browser will keep the data.", persistDenied: "The browser did not grant persistent storage.",
   storageUsage: "In use: {mb} MB.",
   deleteAll: "Delete all data", deleteAllConfirm: "Delete every experiment and image stored in this browser? This cannot be undone.",
+  deleteAllSynced: "Copies in Google Drive and on your other computers are not deleted. Automatic synchronisation will be switched off in this browser; “Sync now” brings the experiments back from Drive.",
+  imageUpdated: "This image was changed on another computer or tab; the newest version is shown.",
   deletedAll: "All data deleted.",
 
   // Drive (only shown when configured)

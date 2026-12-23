@@ -89,8 +89,8 @@ oculta los botones y no se carga ningún script de Google.
 
 * **Sincronizar** (☁ en cada experimento o *Sincronizar todos*): cada experimento tiene una carpeta
   `MotilityJ/Experiments/<nombre> [<uid>]/` con `experiment.json`, un registro pequeño por imagen y cada imagen y
-  miniatura una sola vez. Gana la edición más reciente; la otra versión se guarda y se puede recuperar. Motor:
-  `web/js/sync.js` (probado con dos dispositivos simulados en `drive.mock-test.html`).
+  miniatura una sola vez. Gana la edición hecha en el ordenador que sincroniza; la otra versión se guarda y se puede recuperar. Motor:
+  `web/js/sync.js` (probado con dispositivos simulados en `drive.mock-test.html` y, sin navegador, con `node web/tools/run_tests.mjs`).
 * **Compartir**: el propietario comparte la carpeta del experimento por correo (lector o editor, `permissions.create`).
   Con `drive.file`, el destinatario sólo puede abrirla eligiéndola en el **Google Picker**, que necesita una
   **clave de API** y el **número de proyecto** (ver abajo). Sin ellos, compartir sigue funcionando pero la otra
@@ -227,8 +227,8 @@ Google script is loaded.
 
 * **Sync** (☁ on each experiment, or *Synchronise all*): each experiment has a folder
   `MotilityJ/Experiments/<name> [<uid>]/` with `experiment.json`, one small record per image and each image and
-  thumbnail once. The most recent edit wins; the other version is kept and can be restored. Engine:
-  `web/js/sync.js` (tested with two simulated devices in `drive.mock-test.html`).
+  thumbnail once. The edit made on the computer that synchronises wins; the other version is kept and can be restored. Engine:
+  `web/js/sync.js` (tested with simulated devices in `drive.mock-test.html` and, without a browser, by `node web/tools/run_tests.mjs`).
 * **Sharing**: the owner shares the experiment folder by e-mail (reader or writer, `permissions.create`). With
   `drive.file`, the recipient can only open it by choosing it in the **Google Picker**, which needs an **API key**
   and the **project number** (below). Without them, sharing still works but the recipient cannot open the
