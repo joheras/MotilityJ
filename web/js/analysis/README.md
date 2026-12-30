@@ -14,7 +14,9 @@ It is plain JavaScript: no build step, no WebAssembly, no OpenCV.js, no ONNX. Tw
 | `eval.html` | Dev page, not linked from the app. Runs the pipeline on the datasets and prints metrics. |
 | `tools/train.py` | Python reference of `core.js`; retrains and re-exports `models.json`. |
 
-The result also carries a `growthContour` field. It holds the segmented outline even when `klass` is `"complete"`, so the UI can offer it if the user overrides the class.
+The result also carries a `growthContour` field. It holds the segmented outline even when `klass` is `"complete"`, so the UI can offer it if the user overrides the class. When nothing is segmented at all, `klass` is `"none"`: the plate has no growth, and it is measured as a real zero instead of as a stray outline.
+
+It also carries `doubt`, two numbers about the probability map that say whether the outline is worth checking. [`quality.md`](quality.md) has the measurement behind them and the thresholds the app uses.
 
 ## Method
 

@@ -69,10 +69,11 @@ export function scaleDisagreement(image, settings) {
   return a == null || b == null ? null : (a - b) / b;
 }
 
-/** Area of the growth in mm²: complete -> whole plate, incomplete -> areaPx · mmPerPx². */
+/** Area of the growth in mm²: complete -> whole plate, none -> 0, incomplete -> areaPx · mmPerPx². */
 export function areaMm2(image, settings) {
   const r = image.result;
   if (!r) return null;
+  if (r.klass === "none") return 0; // no growth is a real zero, and it needs no scale
   if (r.klass === "complete") return Math.PI * (settings.plateDiameterMm / 2) ** 2;
   const k = mmPerPx(image, settings);
   return k == null ? null : r.areaPx * k * k;

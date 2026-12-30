@@ -82,6 +82,11 @@ export function measure(image, settings) {
   const r = image.result;
   if (!r) return null;
   const k = mmPerPx(image, settings);
+  if (r.klass === "none") {
+    // No growth: every size is zero, and the shape measures have no meaning (there is no shape).
+    return { areaMm2: 0, eqDiameterMm: 0, feretMaxMm: 0, feretMinMm: 0, perimeterMm: 0,
+      circularity: null, coveragePct: 0, centroidOffsetMm: null, mmPerPx: k };
+  }
   if (r.klass === "complete") {
     const d = settings.plateDiameterMm;
     return { areaMm2: areaMm2(image, settings), eqDiameterMm: d, feretMaxMm: d, feretMinMm: d, perimeterMm: Math.PI * d,

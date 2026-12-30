@@ -77,7 +77,7 @@ async function evalSeg() {
       if (g) a++; if (p) b++; if (g && p) inter++; if (g || p) uni++;
     }
     const frac = a / (Math.PI * res.plate.r ** 2);
-    rows.push({ n, iou: uni ? inter / uni : 1, dice: 2 * inter / (a + b || 1), relAE: Math.abs(b - a) / Math.max(a, 1), frac, ms, segMs: res.ms.seg, clsMs: res.ms.cls, klass: res.klass, areaPx: res.areaPx, gtPx: a });
+    rows.push({ n, iou: uni ? inter / uni : 1, dice: 2 * inter / (a + b || 1), relAE: Math.abs(b - a) / Math.max(a, 1), frac, ms, segMs: res.ms.seg, clsMs: res.ms.cls, klass: res.klass, areaPx: res.areaPx, gtPx: a, plateR: res.plate.r, doubt: res.doubt });
   }
   const iou = rows.map((r) => r.iou);
   const s = {
@@ -90,6 +90,10 @@ async function evalSeg() {
       const z = rows.filter((r) => r.frac >= lo && r.frac < hi); return { range: `${lo}-${hi}`, n: z.length, mIoU: z.length ? mean(z.map((r) => r.iou)) : null };
     }),
   };
+  // Rows of the doubt measure (js/analysis/core.js outlineDoubt) against the diameter error, for calibrating
+  // the "check this outline" flag of js/thumbs.js: see js/quality.md.
+  log("DOUBT rows " + JSON.stringify(rows.map((r) => [r.n, r.doubt?.outsideP ?? null, r.doubt?.ambiguous ?? null,
+    Math.round(r.areaPx), r.gtPx, Math.round(r.plateR * 10) / 10, r.klass === "complete" ? 1 : 0])));
   rows.sort((x, y) => x.iou - y.iou);
   log("SEG summary " + JSON.stringify(s, null, 1));
   log("worst: " + rows.slice(0, 15).map((r) => `${r.n} ${r.iou.toFixed(3)}`).join("; "));

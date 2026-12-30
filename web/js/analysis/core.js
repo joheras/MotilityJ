@@ -342,6 +342,30 @@ export function polygonArea(pts) {
   return Math.abs(s) / 2;
 }
 
+// ---------- how much the segmentation doubts its own outline ----------
+
+/**
+ * Two numbers about the probability map that say whether the outline can be trusted, for any segmenter:
+ * - outsideP: mean P(growth) over the plate pixels the outline left out. High means the model saw growth where
+ *   the outline is not: a satellite colony, a faint swarm fringe that fell below the threshold, or the region
+ *   selection keeping the wrong component. On the 313 test plates this alone separates the outlines whose
+ *   diameter is out by more than 2 mm with AUC 0.85 (see quality.md); the classifier's own confidence does not
+ *   (AUC 0.56), because it only judges complete vs incomplete.
+ * - ambiguous: fraction of the plate where P is between 0.3 and 0.7, i.e. where the model has no opinion.
+ * prob and mask share a frame; `inside` marks the plate pixels (1/0). Both are 0 for a clean, decided outline.
+ */
+export function outlineDoubt(prob, mask, inside) {
+  let out = 0, nOut = 0, amb = 0, nIn = 0;
+  for (let i = 0; i < prob.length; i++) {
+    if (!inside[i]) continue;
+    nIn++;
+    if (prob[i] > 0.3 && prob[i] < 0.7) amb++;
+    if (!mask[i]) { out += prob[i]; nOut++; }
+  }
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  return { outsideP: nOut ? r3(out / nOut) : 0, ambiguous: nIn ? r3(amb / nIn) : 0 };
+}
+
 // ---------- complete / incomplete ----------
 
 const BINS = [0, 0.2, 0.4, 0.6, 0.75, 0.9];
@@ -388,12 +412,17 @@ export function classify(f, model) {
 // ---------- full pipeline ----------
 
 // gray: Float32Array (W*H). Returns everything in input-image pixels.
-export function analyzeGray(gray, W, H, models, onProgress = () => {}) {
+// opts.plate (in input pixels) keeps a known circle instead of searching for one, so a plate the user corrected
+// by hand is not thrown away by a re-analysis.
+export function analyzeGray(gray, W, H, models, onProgress = () => {}, opts = {}) {
   const sc = WORK / Math.max(W, H);
   const w = Math.round(W * sc), h = Math.round(H * sc);
   const g = resizeArea(gray, W, H, w, h);
   onProgress(0.1, "plate");
-  const pw = findPlate(g, w, h);
+  const given = opts.plate && opts.plate.r > 0 ? opts.plate : null;
+  const pw = given
+    ? { cx: (given.cx + 0.5) * w / W - 0.5, cy: (given.cy + 0.5) * h / H - 0.5, r: given.r * (w / W + h / H) / 2 }
+    : findPlate(g, w, h);
   onProgress(0.3, "features");
   const c = cropPlate(g, w, h, pw);
   const st = plateStats(c);
@@ -407,14 +436,19 @@ export function analyzeGray(gray, W, H, models, onProgress = () => {}) {
   const k = (2 * pw.r) / R, sx = W / w, sy = H / h;
   const toInput = ([u, v]) => [((u - R / 2) * k + pw.cx + 0.5) * sx - 0.5, ((v - R / 2) * k + pw.cy + 0.5) * sy - 0.5];
   const plate = { cx: (pw.cx + 0.5) * sx - 0.5, cy: (pw.cy + 0.5) * sy - 0.5, r: pw.r * (sx + sy) / 2 };
-  const klass = pComplete >= 0.5 ? "complete" : "incomplete";
+  // Nothing segmented at all: the plate has no growth. Saying so is not the same as an outline of area 0 --
+  // the user sees "no growth" instead of a stray outline, and the plate counts as a real zero in the summaries.
+  let grown = 0;
+  for (let i = 0; i < mask.length; i++) grown += mask[i];
+  const klass = grown === 0 ? "none" : pComplete >= 0.5 ? "complete" : "incomplete";
   const contourAlways = traceContour(mask, R, R).map(toInput);
   return {
     klass,
-    confidence: klass === "complete" ? pComplete : 1 - pComplete,
+    confidence: klass === "none" ? null : klass === "complete" ? pComplete : 1 - pComplete,
     plate,
-    contour: klass === "complete" ? [] : contourAlways,
-    areaPx: klass === "complete" ? Math.PI * plate.r * plate.r : polygonArea(contourAlways),
+    contour: klass === "incomplete" ? contourAlways : [],
+    areaPx: klass === "complete" ? Math.PI * plate.r * plate.r : klass === "none" ? 0 : polygonArea(contourAlways),
     growthContour: contourAlways, // segmentation even when classified complete (lets the UI offer it on override)
+    doubt: outlineDoubt(prob, mask, DISC), // whether this outline is worth a look (js/thumbs.js)
   };
 }

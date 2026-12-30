@@ -1,6 +1,6 @@
 // Module worker of the Deep-Motility tool (see index.js): downloads and caches onnxruntime-web and the two
 // distilled models, then segments the growth and classifies the plate as complete / incomplete.
-import { WORK, findPlate, resizeArea, rgbaToGray, traceContour } from "../analysis/core.js";
+import { WORK, findPlate, outlineDoubt, resizeArea, rgbaToGray, traceContour } from "../analysis/core.js";
 import { CACHE, CLS, FILES, SEG } from "./files.js";
 
 let ort = null, seg = null, cls = null, loading = null;
@@ -162,6 +162,28 @@ function plateOf(gray, W, H) {
 
 const MASK_SIDE = 1024; // long side of the frame the mask is traced in
 
+/**
+ * outlineDoubt() of this segmentation, measured in the network's own 512 px square frame: P = sigmoid(logit),
+ * the kept region sampled from the traced mask (w x h), and the plate disc (0.92 r) mapped into the square.
+ * `plate` is in input pixels (W x H); without one the whole frame counts as plate.
+ */
+function doubtOf(logits, S, mask, w, h, W, H, plate) {
+  const n = S * S, prob = new Float32Array(n), keep = new Uint8Array(n), inside = new Uint8Array(n);
+  const rr = plate ? (0.92 * plate.r) ** 2 : 0;
+  for (let y = 0; y < S; y++) {
+    const my = Math.min(h - 1, Math.floor(((y + 0.5) / S) * h));
+    const iy = ((y + 0.5) / S) * H - 0.5;
+    for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      prob[i] = 1 / (1 + Math.exp(-logits[i]));
+      keep[i] = mask ? mask[my * w + Math.min(w - 1, Math.floor(((x + 0.5) / S) * w))] : 0;
+      const ix = ((x + 0.5) / S) * W - 0.5;
+      inside[i] = !plate || (ix - plate.cx) ** 2 + (iy - plate.cy) ** 2 <= rr ? 1 : 0;
+    }
+  }
+  return outlineDoubt(prob, keep, inside);
+}
+
 async function analyse(rgba, W, H, wantPlate, progress) {
   const gray = rgbaToGray(rgba, W * H);
   progress(0.1, "segmentation");
@@ -178,7 +200,10 @@ async function analyse(rgba, W, H, wantPlate, progress) {
   const k = Math.min(1, MASK_SIDE / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
   const mask = biggestFilled(upsampleMask(segOut.logits.data, SEG.side, w, h), w, h);
   const contour = mask ? traceContour(mask, w, h).map(([x, y]) => [(x + 0.5) * W / w - 0.5, (y + 0.5) * H / h - 0.5]) : [];
-  return { contour, pComplete, plate: wantPlate ? plateOf(gray, W, H) : null, ms: { seg: segMs, cls: clsMs }, frame: W / w };
+  // The plate circle is always found: the doubt measure needs it even when the caller keeps its own circle.
+  const plate = plateOf(gray, W, H);
+  const doubt = doubtOf(segOut.logits.data, SEG.side, mask, w, h, W, H, plate);
+  return { contour, pComplete, plate: wantPlate ? plate : null, doubt, ms: { seg: segMs, cls: clsMs }, frame: W / w };
 }
 
 self.onmessage = async (e) => {

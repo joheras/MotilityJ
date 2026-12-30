@@ -72,4 +72,24 @@ export async function blobToImageData(blob) {
   return c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
 }
 
+/**
+ * Square cut of an ImageData around a plate circle, `margin` x r on each side, without resampling: the pixels
+ * are copied, so the measurement is made on the original pixels. The window is kept inside the image (it is
+ * shifted, never padded), so a plate near an edge gives a smaller square. Returns { data, ox, oy }: add ox/oy
+ * to a coordinate of the cut to get back to the full image. null when the cut would be the whole image anyway.
+ */
+export function cutAroundPlate(img, plate, margin = 1.1) {
+  const half = Math.round(margin * plate.r);
+  let side = Math.min(2 * half, img.width, img.height);
+  if (side >= 0.98 * Math.min(img.width, img.height)) return null; // already as tight as a square cut can be
+  const ox = Math.max(0, Math.min(img.width - side, Math.round(plate.cx) - side / 2));
+  const oy = Math.max(0, Math.min(img.height - side, Math.round(plate.cy) - side / 2));
+  const out = new ImageData(side, side);
+  for (let y = 0; y < side; y++) {
+    const src = ((oy + y) * img.width + ox) * 4;
+    out.data.set(img.data.subarray(src, src + side * 4), y * side * 4);
+  }
+  return { data: out, ox, oy };
+}
+
 export const isImageFile = (f) => f.type.startsWith("image/") || /\.(tiff?|jpe?g|png|webp|bmp|gif|1sc)$/i.test(f.name);

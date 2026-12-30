@@ -33,7 +33,7 @@ function ensureReady(onProgress) {
   return ready;
 }
 
-export async function analyzeWithDeepMotility(imageData, onProgress) {
+export async function analyzeWithDeepMotility(imageData, onProgress, plate = null) {
   const st = await db.getSettings().catch(() => null);
   if ((st?.analyzer ?? "deepmotility") !== "deepmotility") return null;
   if (!dmSupported()) return fallback("dmFallbackUnsupported");
@@ -43,7 +43,7 @@ export async function analyzeWithDeepMotility(imageData, onProgress) {
     return fallback("dmFallbackDownload", { msg: e.message || e });
   }
   try {
-    return await analyzeImageDM(imageData, { onProgress });
+    return await analyzeImageDM(imageData, { onProgress, plate });
   } catch (e) {
     console.error(e);
     return fallback("dmFailed", { msg: e.message || e });

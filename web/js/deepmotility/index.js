@@ -7,7 +7,7 @@
 // loadModel(onProgress(fraction)) -> Promise           download (or read from the cache) and start the runtime
 // removeModel() -> Promise                             delete the downloaded files
 // analyzeImageDM(imageData, {plate, onProgress}) -> Promise<Result>
-//   Same Result as js/analysis/index.js (klass, confidence, plate, contour, areaPx, growthContour), plus
+//   Same Result as js/analysis/index.js (klass, confidence, plate, contour, areaPx, growthContour, doubt), plus
 //   analyzer: "deepmotility" and ms: {seg, cls}. plate: keep this circle (e.g. the one on the review page)
 //   instead of detecting it. The contour is the biggest segmented region, holes filled (like the Java app).
 import { polygonArea, simplify } from "../geometry.js";
@@ -54,14 +54,16 @@ export async function analyzeImageDM(imageData, { plate = null, onProgress } = {
   const p = plate || r.plate;
   // Drop the staircase of the traced mask (0.6 px of the tracing frame), like the SAM tool.
   const outline = r.contour.length >= 3 ? simplify(r.contour, 0.6 * r.frame) : [];
-  const klass = r.pComplete >= 0.5 ? "complete" : "incomplete";
+  // Nothing segmented: the plate has no growth (same rule as js/analysis/core.js).
+  const klass = !outline.length ? "none" : r.pComplete >= 0.5 ? "complete" : "incomplete";
   return {
     klass,
-    confidence: klass === "complete" ? r.pComplete : 1 - r.pComplete,
+    confidence: klass === "none" ? null : klass === "complete" ? r.pComplete : 1 - r.pComplete,
     plate: p,
-    contour: klass === "complete" ? [] : outline,
-    areaPx: klass === "complete" ? Math.PI * p.r * p.r : polygonArea(outline),
+    contour: klass === "incomplete" ? outline : [],
+    areaPx: klass === "complete" ? Math.PI * p.r * p.r : klass === "none" ? 0 : polygonArea(outline),
     growthContour: outline,
+    doubt: r.doubt,
     analyzer: "deepmotility",
     ms: r.ms,
   };

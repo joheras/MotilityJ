@@ -3,7 +3,8 @@
 // experiment = { id, name, created, updated }
 // experiment.meta = assay defaults, image.meta = per-image metadata and overrides (see metadata.js)
 // image = { id, experimentId, name, blob, thumb, width, height, origWidth, origHeight, scale, added,
-//           notes, meta, result: null | { klass, confidence, plate, contour, areaPx, edited, analysedAt },
+//           notes, meta, result: null | { klass "complete"|"incomplete"|"none", confidence, plate, plateEdited,
+//             doubt, contour, areaPx, edited, checked, analysedAt, analyzer, analyzerVersion, appVersion },
 //           capturedAt?, seriesId?, timeH?, quality?, source? }
 //   scale = width / origWidth (the stored image may be downscaled; coordinates are in stored pixels)
 //   capturedAt = capture time in ms (EXIF DateTimeOriginal, else the file's lastModified), recorded at import
