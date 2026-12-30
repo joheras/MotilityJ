@@ -75,6 +75,7 @@ export async function render(view) {
   function card(exp, images) {
     const analysed = images.filter((i) => i.result).length;
     const nComplete = images.filter((i) => i.result?.klass === "complete").length;
+    const nNone = images.filter((i) => i.result?.klass === "none").length;
     const nReview = images.filter((i) => needsReview(i.result)).length;
     const thumbs = images.slice(0, 5).map((img) => {
       const url = URL.createObjectURL(img.thumb || img.blob);
@@ -94,7 +95,8 @@ export async function render(view) {
         h("span", null, t("nImages", { n: images.length })),
         images.length && analysed < images.length ? h("span", { class: "badge cat-na" }, t("nAnalysed", { n: analysed, total: images.length })) : null,
         nComplete ? h("span", { class: "badge cat-s" }, nComplete, " ", t("complete")) : null,
-        analysed - nComplete ? h("span", { class: "badge cat-i" }, analysed - nComplete, " ", t("incomplete")) : null,
+        analysed - nComplete - nNone ? h("span", { class: "badge cat-i" }, analysed - nComplete - nNone, " ", t("incomplete")) : null,
+        nNone ? h("span", { class: "badge cat-none", title: t("noneHint") }, nNone, " ", t("none")) : null,
         nReview ? h("span", { class: "badge cat-r", title: t("needsReviewHint") }, "⚠ ", nReview) : null,
         h("span", null, fmtDate(exp.updated))));
   }

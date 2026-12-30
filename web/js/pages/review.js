@@ -15,7 +15,7 @@ import { classifyPhenotype } from "../phenotype.js";
 import { reviewPhenotype } from "../phenotype-ui.js";
 import { imageMetaFields } from "../metadata-ui.js";
 import { qualityBadge, qualityList } from "../quality-ui.js";
-import { needsReview } from "../thumbs.js";
+import { reviewIsBad, reviewReason } from "../thumbs.js";
 import { REGION_MODES, regionTools } from "../region-tools.js";
 import { busy, confirmDialog, idle, showError, toast } from "../ui.js";
 
@@ -328,6 +328,9 @@ export async function render(view, { expId, imageId }, ctx) {
     } else if (g.snap && (g.moved || g.inserted)) {
       if (commit) {
         pushUndo(g.snap);
+        // A circle the user moved or resized is theirs: a re-analysis keeps it instead of searching again
+        // (js/analyze.js), because the circle sets the scale of every area on this image.
+        if (g.kind === "move" || g.kind === "radius") result.plateEdited = true;
         changed({ contour: g.kind === "vertex" });
       } else {
         result = g.snap;
@@ -392,7 +395,9 @@ export async function render(view, { expId, imageId }, ctx) {
   svg.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // ---------------------------------------------------------------- panel
-  const classBtns = ["complete", "incomplete"].map((k) => h("button", { type: "button", class: `class-${k}`, onclick: () => setClass(k) }, t(k)));
+  const CLASSES = ["complete", "incomplete", "none"];
+  const classBtns = CLASSES.map((k) => h("button", { type: "button", class: `class-${k}`,
+    title: k === "none" ? t("noneHint") : null, onclick: () => setClass(k) }, t(k)));
   const areaEl = h("div", { class: "area-value" });
   const measuresEl = h("dl", { class: "measures" });
   const phenotypeEl = h("div");
@@ -422,6 +427,16 @@ export async function render(view, { expId, imageId }, ctx) {
     ensureResult();
     pushUndo(snap);
     result.klass = k;
+    // No growth: there is no region to outline, so the outline is put aside (kept in growthContour, as the
+    // analyzers do, so that going back to "incomplete" brings it back) and the area is a real zero.
+    if (k === "none") {
+      if (result.contour?.length) result.growthContour = result.contour;
+      result.contour = [];
+      result.areaPx = 0;
+    } else if (k === "incomplete" && !result.contour?.length && result.growthContour?.length >= 3) {
+      result.contour = result.growthContour;
+      result.areaPx = polygonArea(result.contour);
+    }
     changed();
   }
   function setMode(m) {
@@ -492,14 +507,14 @@ export async function render(view, { expId, imageId }, ctx) {
       // the area is out by its square, so say so instead of quietly trusting either.
       off != null && Math.abs(off) > 0.03
         ? h("div", { class: "warn small scale-warn" }, t("scaleDisagrees", { pct: fmtNumber(Math.abs(off) * 100, 1), area: fmtNumber((Math.abs((1 + off) ** 2 - 1)) * 100, 0) }))
-        : null);
+        : ""); // not null: replaceChildren would write it out as the text "null"
     measuresEl.replaceChildren(...MEASURES.filter((key) => key !== "areaMm2").flatMap((key) => [
       h("dt", null, t(`m_${key}`)),
       h("dd", null, m?.[key] == null ? "—" : fmtNumber(m[key], DIGITS[key] ?? 2))]));
     phenotypeEl.replaceChildren(reviewPhenotype(classifyPhenotype({ ...img, result }, exp, ctx.settings, images), ctx.settings) || "");
   }
   function updatePanel() {
-    classBtns.forEach((b, i) => b.classList.toggle("active", result?.klass === ["complete", "incomplete"][i]));
+    classBtns.forEach((b, i) => b.classList.toggle("active", result?.klass === CLASSES[i]));
     modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
     modeHelp.textContent = t(`mode_${mode}_help`);
     undoBtn.disabled = !undoStack.length;
@@ -519,13 +534,19 @@ export async function render(view, { expId, imageId }, ctx) {
         title: [t(`analyzer_${result.analyzer}`), result.analyzerVersion, result.appVersion ? `app ${result.appVersion}` : null,
           result.analysedAt ? new Date(result.analysedAt).toLocaleString() : null].filter(Boolean).join(" · ") },
         ` · ${t(`analyzer_${result.analyzer}`)}`) : null,
-      needsReview(result) ? h("div", { class: "warn review-unsure" }, t("reviewUnsure", { pct: Math.round(result.confidence * 100) }), " ",
+      // A doubtful result says what is doubtful about it -- the outline or the class -- and how to resolve it:
+      // correct it, or confirm it as it is.
+      reviewReason(result) ? h("div", { class: ["warn", "review-unsure", reviewIsBad(result) ? "review-bad" : ""] },
+        reviewReason(result) === "class" ? t("reviewUnsure", { pct: Math.round(result.confidence * 100) })
+          : reviewIsBad(result) ? t("reviewOutlineBad") : t("reviewOutline"), " ",
         h("button", { class: "small primary", title: t("looksRightHint"), onclick: () => {
           pushUndo(snapshot());
           result.checked = true;
           updatePanel();
           scheduleSave();
-        } }, t("looksRight"))) : "");
+        } }, t("looksRight"))) : "",
+      // The plate circle was set by hand: say so, because it is what a re-analysis would otherwise take back.
+      result?.plateEdited ? h("div", { class: "muted small", title: t("plateKeptHint") }, t("plateKept")) : "");
     navClass.replaceChildren(result ? t(result.klass) : t("pending"));
     updateArea();
   }

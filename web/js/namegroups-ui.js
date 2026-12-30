@@ -163,6 +163,7 @@ export function summaryParts(s) {
   return [
     t("ngGroupN", { n: s.n }),
     s.nAnalysed ? t("ngGroupCounts", { c: s.nComplete, i: s.nIncomplete }) : null,
+    s.nNone ? t("summaryNone", { n: s.nNone }) : null,
     s.nPending ? t("ngGroupPending", { n: s.nPending }) : null,
     pm(s.area, 1, "mm²") && t("ngGroupArea", { m: pm(s.area, 1, "mm²") }),
     pm(s.diameter, 2, "mm") && t("ngGroupDiam", { m: pm(s.diameter, 2, "mm") }),

@@ -115,6 +115,8 @@ label > input, label > select, label > textarea { color: var(--text); }
 .cat-i { background: var(--i-bg); color: var(--i-fg); }
 .cat-r { background: var(--r-bg); color: var(--r-fg); }
 .cat-na { background: var(--na-bg); color: var(--na-fg); }
+/* A plate where nothing grew: a real measurement of zero, so neutral rather than a warning. */
+.cat-none { background: var(--na-bg); color: var(--na-fg); border: 1px dashed var(--na-fg); }
 /* Excluded plates stay visible but clearly set aside. */
 .cat-x { background: var(--na-bg); color: var(--na-fg); text-decoration: line-through; }
 tr.excluded td, .result-list li.excluded, .plate-thumb.excluded { opacity: 0.55; }
@@ -216,6 +218,7 @@ th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: u
 .tabs button.active { background: var(--surface); box-shadow: var(--shadow); font-weight: 600; }
 .class-tabs button.class-complete.active { background: var(--s-bg); color: var(--s-fg); }
 .class-tabs button.class-incomplete.active { background: var(--i-bg); color: var(--i-fg); }
+.class-tabs button.class-none.active { background: var(--na-bg); color: var(--na-fg); }
 .area-box { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
 .area-value { font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .area-value small { font-size: 0.95rem; font-weight: 600; color: var(--muted); }
@@ -246,6 +249,8 @@ th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: u
 .help-body li { margin: 0.25em 0; }
 .lead { font-size: 1.05rem; }
 .warn { background: var(--i-bg); color: var(--i-fg); border-radius: 8px; padding: 10px 14px; font-size: 0.92rem; }
+/* A doubtful outline the analyzer is clearly unhappy with, not just a hint. */
+.warn.review-bad { background: var(--r-bg); color: var(--r-fg); }
 .ok { color: var(--s-fg); background: var(--s-bg); padding: 8px 12px; border-radius: 8px; }
 .install-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 kbd { font: 0.85em ui-monospace, monospace; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
@@ -304,6 +309,7 @@ kbd { font: 0.85em ui-monospace, monospace; background: var(--surface-2); border
 .stat-tile.i { border-left-color: var(--i-fg); }
 .stat-tile.r { border-left-color: var(--r-fg); background: color-mix(in srgb, var(--r-bg) 45%, var(--surface)); }
 .stat-tile.na { border-left-color: var(--na-fg); }
+.stat-tile.none { border-left-color: var(--na-fg); border-left-style: dashed; }
 
 /* Thumbnails with the analysis overlay (thumbs.js) */
 .thumb-frame { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #111; }

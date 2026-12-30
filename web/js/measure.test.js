@@ -86,6 +86,21 @@ export function runTests() {
   close("no scale -> circularity still computed", ns.circularity, Math.PI / 4, 1e-9);
   results.push({ name: "no result -> null", ok: measure({ result: null }, settings) === null, got: null, want: null });
 
+  // ------------------------------------------------- a plate where nothing grew
+  {
+    const st = { plateDiameterMm: 90, manualPxPerMm: 0 };
+    const empty = { scale: 1, result: { klass: "none", plate: { cx: 0, cy: 0, r: 500 }, contour: [], areaPx: 0 } };
+    const m = measure(empty, st);
+    results.push({ name: "no growth -> area 0, not null", ok: m.areaMm2 === 0, got: m.areaMm2, want: 0 });
+    results.push({ name: "no growth -> diameter 0", ok: m.eqDiameterMm === 0 && m.feretMaxMm === 0 && m.perimeterMm === 0,
+      got: [m.eqDiameterMm, m.feretMaxMm, m.perimeterMm].join(","), want: "0,0,0" });
+    results.push({ name: "no growth -> 0 % of the plate covered", ok: m.coveragePct === 0, got: m.coveragePct, want: 0 });
+    results.push({ name: "no growth -> no shape", ok: m.circularity === null, got: m.circularity, want: null });
+    // Without a scale the area is still 0: a zero needs no millimetres.
+    const noScale = measure({ scale: 1, result: { klass: "none", plate: null, contour: [], areaPx: 0 } }, st);
+    results.push({ name: "no growth and no scale -> still 0", ok: noScale.areaMm2 === 0, got: noScale.areaMm2, want: 0 });
+  }
+
   // ------------------------------------------------- where the scale comes from
   {
     const st = { plateDiameterMm: 90, manualPxPerMm: 0 };

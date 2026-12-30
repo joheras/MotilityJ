@@ -52,13 +52,21 @@ const en = {
   moreActions: "More actions", meanIncompleteArea: "mean area, incomplete (mm²)",
   appearance: "Appearance", appearanceHelp: "On computers it is also in the top bar (half circle, sun or moon button). Saved on this device.",
   theme: "Theme", themeHint: "click to change", theme_auto: "automatic (like the system)", theme_light: "light", theme_dark: "dark",
-  needsReview: "check", needsReviewHint: "The automatic analysis is unsure about this image. Open it, check the outline and the class, then fix it or press ✓ Looks right.",
+  needsReview: "check", needsReviewHint: "The automatic analysis may have got this image wrong. Open it, check the outline and the class, then fix it or press ✓ Looks right.",
   reviewUnsure: "The automatic analysis is unsure about this image (confidence {pct} %). Check the outline and the class: correct them if needed, or confirm them.",
+  // The outline is flagged by how much growth the analyzer saw outside it (js/analysis/quality.md), which is
+  // what moves the measured area; the class is flagged by the classifier's own confidence.
+  reviewOutline: "The analyzer saw growth outside this outline: it may be leaving out a satellite colony or a faint edge of the swarm. Check the outline, then correct it or confirm it.",
+  reviewOutlineBad: "The analyzer saw a lot of growth outside this outline. It is probably wrong: check it before using this area.",
   looksRight: "✓ Looks right", looksRightHint: "Mark the result as checked: the \"check\" label disappears", checkedByUser: "Checked",
   results: "Results", images: "Images", noImagesYet: "No images yet: add them above.",
   summary: "{c} complete · {i} incomplete · {p} pending",
+  summaryNone: "{n} with no growth",
   colFile: "File", colClass: "Class", colArea: "Area (mm²)", colAreaPlain: "Area (mm2)", colNotes: "Notes",
-  complete: "complete", incomplete: "incomplete", pending: "pending", editedByHand: "Edited by hand",
+  complete: "complete", incomplete: "incomplete", none: "no growth", pending: "pending", editedByHand: "Edited by hand",
+  noneBadge: "no growth", noneHint: "Nothing grew on this plate: it counts as an area of 0, not as a missing measurement.",
+  noneSet: "Marked as no growth: the area is 0 mm².",
+  plateKept: "Plate circle set by hand: a re-analysis keeps it.", plateKeptHint: "To let the analysis look for the circle again, press ⟳ Re-analyse after undoing your change to the circle.",
   areaNote: "Areas use a plate diameter of {d} mm.", manualScaleActive: "Manual scale: {s} px/mm.",
   addNote: "Add a note", removeImage: "Remove image", removeImageConfirm: "Remove “{name}” from this experiment?",
 
@@ -327,7 +335,8 @@ const en = {
   help_review_title: "Reviewing and correcting",
   help_review_html: `<p>The review page shows the image with the <b>plate circle</b> (cyan) and the <b>growth outline</b> (magenta). Zoom with the mouse wheel, the <b>+</b>/<b>−</b> buttons or by pinching with two fingers; drag with two fingers, or with the right mouse button, to move around in any tool.</p>
   <ul>
-    <li><b>Class</b>: switch between complete and incomplete. A complete plate counts the whole plate area.</li>
+    <li><b>Class</b>: <b>complete</b> (the growth covers the whole dish, so the area is the plate area), <b>incomplete</b> (the area is the area of the outline) or <b>no growth</b> (nothing grew: the area is 0 mm²). Marking a plate as no growth puts its outline aside; switching back to incomplete brings it back.</li>
+    <li><b>Check</b>: a result is flagged when the analyzer saw growth outside the outline it drew, or when it is unsure whether the plate is complete. Correct it, or press <b>✓ Looks right</b> to confirm it and clear the flag.</li>
   </ul>
   <h3>Correcting the outline</h3>
   <p>The four tools at the top correct an outline in a few strokes, without moving points one by one. The area and the measurements are updated after every stroke, and each stroke is one step of <b>Undo</b>.</p>
@@ -362,6 +371,7 @@ const en = {
   <ul>
     <li><b>Complete</b>: area = π × (diameter / 2)², e.g. 6361.73 mm² for a 90 mm plate.</li>
     <li><b>Incomplete</b>: area = area of the outline in pixels × (mm per pixel)². It is recomputed as soon as you edit the outline or the plate circle.</li>
+    <li><b>No growth</b>: area = 0 mm². It is a measurement, not a missing value: the plate counts as a zero in the means, the comparisons and the time courses.</li>
   </ul>
   <p>The plate diameter of an experiment's <b>assay conditions</b>, or of an image, replaces the one of Settings for those images.</p>`,
   help_measures_title: "Measurements",

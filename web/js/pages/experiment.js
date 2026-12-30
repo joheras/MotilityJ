@@ -28,7 +28,9 @@ import { busy, confirmDialog, fileButton, idle, menu, showError, toast } from ".
 import { deleteExperimentAsk, renameExperiment } from "./experiments.js";
 
 export const classBadge = (result) => result
-  ? h("span", { class: ["badge", result.klass === "complete" ? "cat-s" : "cat-i"] }, t(result.klass), result.edited ? h("span", { title: t("editedByHand") }, " ✎") : null)
+  ? h("span", { class: ["badge", result.klass === "complete" ? "cat-s" : result.klass === "none" ? "cat-none" : "cat-i"],
+    title: result.klass === "none" ? t("noneHint") : null },
+  t(result.klass), result.edited ? h("span", { title: t("editedByHand") }, " ✎") : null)
   : h("span", { class: "badge cat-na" }, t("pending"));
 
 const excludedBadge = (img) => (isExcluded(img)
@@ -186,6 +188,7 @@ export async function render(view, { expId }, ctx) {
     const pending = images.filter((i) => !i.result).length;
     const done = images.length - pending;
     const nComplete = images.filter((i) => i.result?.klass === "complete").length;
+    const nNone = images.filter((i) => i.result?.klass === "none").length;
 
     const cmp = buildComparison(images, exp, settings);
     const analyseLabel = pending ? t("analyseN", { n: pending }) : t("analyseAll");
@@ -218,7 +221,8 @@ export async function render(view, { expId }, ctx) {
     const tile = (value, label, cls = "") => h("div", { class: ["stat-tile", cls] }, h("b", null, value), h("span", null, label));
     const stats = images.length ? h("div", { class: "stat-tiles" },
       tile(nComplete, t("complete"), "s"),
-      tile(done - nComplete, t("incomplete"), "i"),
+      tile(done - nComplete - nNone, t("incomplete"), "i"),
+      nNone ? tile(nNone, t("none"), "none") : null,
       areas.length ? tile(h("span", null, fmtNumber(mean(areas), 1), areas.length > 1 ? h("small", null, ` ± ${fmtNumber(sd(areas), 1)}`) : null),
         t("meanIncompleteArea")) : null,
       nReview ? tile(nReview, t("needsReview"), "r") : null,
@@ -368,7 +372,8 @@ export async function render(view, { expId }, ctx) {
     const results = h("section", { class: "card" },
       h("div", { class: "section-head" },
         h("h2", null, t("results")),
-        images.length ? h("span", { class: "muted small" }, t("summary", { c: nComplete, i: done - nComplete, p: pending })) : null),
+        images.length ? h("span", { class: "muted small" }, t("summary", { c: nComplete, i: done - nComplete - nNone, p: pending }),
+          nNone ? ` · ${t("summaryNone", { n: nNone })}` : "") : null),
       warningSlot,
       offerEl,
       images.length ? tableTools : null,
