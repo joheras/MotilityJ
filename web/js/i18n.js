@@ -321,17 +321,22 @@ const en = {
 
   // help
   helpLead: "MotilityJ classifies bacterial motility in photos of Petri dishes and measures the area of the growth.",
+  helpSearch: "Search the help",
+  helpFound: "{n} section(s) match.", helpFoundNone: "No section mentions “{q}”.",
+  helpGroupStart: "Getting started", helpGroupMeasure: "Measuring a plate",
+  helpGroupResults: "From plates to results", helpGroupData: "Files, data and devices",
   usingInstalled: "You are using the installed app.",
   help_workflow_title: "Workflow",
   help_workflow_html: `<ol>
     <li><b>Create an experiment</b> on the <a href="#/">Experiments</a> page.</li>
     <li><b>Add images</b>: drop them on the box, <b>Choose files</b> (several at once) or, on a phone or tablet, <b>Take photo</b> to use the camera.</li>
-    <li><b>Analyse all</b>: each image is classified as <span class="badge cat-s">complete</span> (the growth covers the whole plate) or <span class="badge cat-i">incomplete</span>, and the growth is outlined.</li>
-    <li><b>Review</b>: open an image to check the result, change the class or correct the outline and the plate circle. Corrections are saved automatically.</li>
+    <li><b>Analyse all</b>: each image is classified as <span class="badge cat-s">complete</span> (the growth covers the whole plate), <span class="badge cat-i">incomplete</span> (it is outlined and measured) or <span class="badge cat-none">no growth</span> (nothing grew: area 0).</li>
+    <li><b>Review</b> the ones marked <span class="badge cat-r">⚠ check</span> first: the analysis itself says it may have got those wrong. Open an image to change the class or correct the outline and the plate circle; corrections are saved automatically.</li>
     <li>Record the <b>assay conditions</b> of the experiment and the <b>strain, condition and replicates</b> of each image (see <a href="#/help/metadata">Assay metadata</a>).</li>
     <li><b>Export</b> to <b>Excel</b> (the table as shown plus a tidy sheet) or <b>CSV</b> (tidy: one row per image with all metadata and measurements).</li>
   </ol>
-  <p>Photograph the plates from above, centred, on a dark uniform background, without reflections; the whole rim of the dish must be visible.</p>`,
+  <p>Photograph the plates from above, centred, on a dark uniform background, without reflections; the whole rim of the dish must be visible.</p>
+  <p class="small muted">If a number does not look right, start at <a href="#/help/problems">When a result looks wrong</a>.</p>`,
   help_review_title: "Reviewing and correcting",
   help_review_html: `<p>The review page shows the image with the <b>plate circle</b> (cyan) and the <b>growth outline</b> (magenta). Zoom with the mouse wheel, the <b>+</b>/<b>−</b> buttons or by pinching with two fingers; drag with two fingers, or with the right mouse button, to move around in any tool.</p>
   <ul>
@@ -400,11 +405,16 @@ const en = {
     <li><b>Pairing</b>: by default the samples are compared with the controls of their <b>group</b>, the images with the same values of the fields you tick (strain and incubation time by default), so each strain is compared with its own control. Or compare every sample with <b>all the controls</b> of the experiment. With both kinds of controls, the vehicle control is the reference and the untreated control is shown as a condition (the effect of the vehicle itself).</li>
     <li><b>Measure</b>: the equivalent diameter (default, since most papers report zone diameters) or the area.</li>
   </ul>
-  <p><b>Replicates.</b> The statistical unit is the <b>biological replicate</b>: plates of the same condition and biological replicate (technical replicates) are averaged first, and n is the number of biological replicates. An image without a biological replicate counts as one, and if <i>no</i> plate of a condition has one the app says so: when those plates come from the same culture, n is too large and the p-value too small. Treating technical replicates as independent has the same effect. <b>Frames of a time series</b> are the same plate photographed again, so only the last frame of each series enters the comparison.</p>
-  <p><b>Paired test.</b> With <b>Test → Paired by biological replicate</b> each replicate is compared with the control of its own replicate (the test runs on the differences), so day-to-day variation between cultures cancels out and a real effect is far easier to see. It only uses the replicates measured in both the condition and its control, and needs the biological replicate filled in on both; with fewer than 2 such pairs the app says so instead of showing a p-value.</p>
-  <p><b>Complete plates</b> (the zone reached the rim) count as the plate size (e.g. 90 mm, or its area). This is a lower bound of the real motility: they are drawn as squares, counted in the table (▣) and warned about. When <i>every</i> plate of a condition is complete, its mean is shown as <b>≥</b> and marked in the export (<code>value_is_lower_bound</code>): the real difference to the control is larger than the test says. If the control is complete as well there is nothing to compare and no p-value is given.</p>
-  <p><b>Leaving a plate out.</b> Write the reason in the <b>Excluded</b> column (or on the review page): contaminated, dropped, wrong plate… The plate stays in the list, crossed out, and in the exports with its reason (<code>excluded_reason</code>), but it no longer counts in the comparison, the phenotypes, the kinetics or the group summaries. Deleting a plate without saying why loses that record; excluding it keeps the experiment honest.</p>
-  <p><b>Formulas</b> (per condition, over its n biological replicates x<sub>i</sub>):</p>
+  <h3>Replicates</h3>
+  <p>The statistical unit is the <b>biological replicate</b>: plates of the same condition and biological replicate (technical replicates) are averaged first, and n is the number of biological replicates. An image without a biological replicate counts as one, and if <i>no</i> plate of a condition has one the app says so: when those plates come from the same culture, n is too large and the p-value too small. Treating technical replicates as independent has the same effect. <b>Frames of a time series</b> are the same plate photographed again, so only the last frame of each series enters the comparison.</p>
+  <h3>The paired test</h3>
+  <p>With <b>Test → Paired by biological replicate</b> each replicate is compared with the control of its own replicate (the test runs on the differences), so day-to-day variation between cultures cancels out and a real effect is far easier to see. It only uses the replicates measured in both the condition and its control, and needs the biological replicate filled in on both; with fewer than 2 such pairs the app says so instead of showing a p-value.</p>
+  <h3>Plates that reached the rim</h3>
+  <p><b>Complete plates</b> count as the plate size (e.g. 90 mm, or its area). This is a lower bound of the real motility: they are drawn as squares, counted in the table (▣) and warned about. When <i>every</i> plate of a condition is complete, its mean is shown as <b>≥</b> and marked in the export (<code>value_is_lower_bound</code>): the real difference to the control is larger than the test says. If the control is complete as well there is nothing to compare and no p-value is given.</p>
+  <h3>Leaving a plate out</h3>
+  <p>Write the reason in the <b>Excluded</b> column (or on the review page): contaminated, dropped, wrong plate… The plate stays in the list, crossed out, and in the exports with its reason (<code>excluded_reason</code>), but it no longer counts in the comparison, the phenotypes, the kinetics or the group summaries. Deleting a plate without saying why loses that record; excluding it keeps the experiment honest.</p>
+  <h3>Formulas</h3>
+  <p>Per condition, over its n biological replicates x<sub>i</sub>:</p>
   <ul>
     <li>mean x̄ = Σx<sub>i</sub>/n; SD = √(Σ(x<sub>i</sub> − x̄)²/(n − 1)); SEM = SD/√n; 95% CI = x̄ ± t<sub>0.975, n−1</sub>·SEM.</li>
     <li><b>% inhibition</b> = (1 − x̄<sub>T</sub>/x̄<sub>C</sub>) × 100, with SD propagated to first order from both SDs: SD = 100·(x̄<sub>T</sub>/x̄<sub>C</sub>)·√((SD<sub>T</sub>/x̄<sub>T</sub>)² + (SD<sub>C</sub>/x̄<sub>C</sub>)²). Positive values mean less motility than the control. In the results table and exports each image also gets its own % inhibition against the mean of its control.</li>
@@ -459,6 +469,52 @@ const en = {
   </div>
   <p class="warn"><b>On iPhone and iPad, install the app to keep your data.</b> Safari deletes the data of web sites that have not been used for 7 days; the data of an app added to the Home Screen is not deleted that way. The installed app has its own storage, separate from Safari's: use Back up and Restore to move experiments between them.</p>
   <p>When a new version is published, a <b>Reload</b> banner appears at the top.</p>`,
+  help_settings_title: "Settings",
+  help_settings_html: `<p><a href="#/settings">Settings</a> holds the few choices that change what is measured. They apply to every experiment of this browser; the <b>assay conditions</b> of an experiment, or of a single image, override the plate diameter for those images.</p>
+  <h3>Measurement</h3>
+  <ul>
+    <li><b>Plate diameter</b> (90 mm by default): the <i>inner</i> diameter of your dishes. Every area in millimetres comes from it, so measure your dishes once and set it; a 5 % error in the diameter is a 10 % error in every area.</li>
+    <li><b>Manual scale</b> in pixels per mm: use it when every photo is taken at the same fixed distance (a stand, a scanner). It wins over the plate circle, so the areas no longer depend on finding the rim. Leave it empty to use the plate.</li>
+    <li><b>Use the scale written in the file</b>: Bio-Rad <code>.1sc</code> scans record the size of the scanned area. It is off by default because it does not always agree with the plate circle; when both exist and they disagree by more than 3 %, the review page says so and by how much the area changes.</li>
+  </ul>
+  <h3>Automatic analysis</h3>
+  <p>Which analyzer <b>Analyse</b> uses: <b>Deep-Motility</b> (the default, more accurate, downloads about 27 MB once) or the <b>built-in</b> one (no download, works offline from the start). See <a href="#/help/deepmotility">Deep-Motility</a>. Each measurement records which analyzer and which model version produced it, and the exports carry them.</p>
+  <h3>Storage</h3>
+  <p><b>Ask the browser to keep the data</b> makes it less likely that the browser evicts your experiments when the disk fills up; the browser decides. <b>Delete all data</b> empties this browser only: copies in Google Drive and on your other computers stay, automatic synchronisation is switched off here, and <b>Sync now</b> brings the experiments back from Drive. It cannot be undone locally, so back up first.</p>
+  <h3>Appearance</h3>
+  <p>Light, dark or like the system. It is saved on this device and does not travel with the experiments.</p>`,
+  help_problems_title: "When a result looks wrong",
+  help_problems_html: `<p>MotilityJ says so when it doubts itself, and most of the warnings have a short answer. Start here.</p>
+  <h3>One plate</h3>
+  <ul>
+    <li><span class="badge cat-r">⚠ check</span> <b>on an image.</b> Either the analyzer saw growth outside the outline it drew (a satellite colony, a faint edge of the swarm, or it kept the wrong region), or it is unsure whether the plate is complete. Open it: correct the outline with the <a href="#/help/review">brush, eraser, push and wand</a>, or press <b>✓ Looks right</b> to confirm it. The flag is measured, not guessed: on 313 plates with a hand-drawn reference it marks about a fifth of them and catches more than half of those whose growth diameter is out by more than 2 mm.</li>
+    <li><b>The outline is in the wrong place or misses faint growth.</b> Correct it by hand, or try <b>✦ Refine with Deep-Motility</b> and, for small colonies, the <b>✦ AI outline</b> tool.</li>
+    <li><b>The plate circle does not sit on the rim.</b> Use the <b>Plate</b> tool to move and resize it. The circle sets the scale, so this changes every area of that image. A circle you set by hand is kept by a later re-analysis, and the panel says so.</li>
+    <li><b>Nothing grew but there is an outline anyway</b> (the inoculation spot, or a ring on the agar): set the class to <b>no growth</b>. The area becomes 0 mm² and the plate counts as a real zero, not as a missing value.</li>
+    <li><span class="badge cat-i">⚠ Photo</span> <b>on an image.</b> The photo itself is the problem: out of focus, dark, glare, the dish small, off-centre or cut. The review page lists what is wrong and what to do; <a href="#/help/photos">How to photograph plates</a> prevents it next time.</li>
+  </ul>
+  <h3>Every area looks wrong</h3>
+  <ul>
+    <li><b>All of them off by the same factor.</b> It is the scale: check the <b>plate diameter</b> in <a href="#/settings">Settings</a> (or in the assay conditions), and that the circles sit on the same edge of the rim. There is nothing else between pixels and millimetres.</li>
+    <li><b>“No scale”</b> on the review page: that image has no plate circle and no manual scale. Draw the circle with the <b>Plate</b> tool, or set a manual scale.</li>
+    <li><b>The two scales disagree</b> (the one in the file and the one from the circle): one of them is wrong, and the area is out by the square of the difference. Measure a known distance on a photo, decide which to trust and set it in Settings.</li>
+    <li><b>The circle is much bigger on some images than on others</b> within one experiment: the plates were photographed at different distances, or the circle caught the outer edge of the rim on some and the inner edge on others. The comparison warns about it with how much it changes the area.</li>
+    <li><b>The images were measured by different analyzers</b>: they do not draw exactly the same outline, so part of the difference between conditions may be the analyzer. Press <b>Analyse</b> again on all of them to measure them the same way.</li>
+  </ul>
+  <h3>The statistics</h3>
+  <ul>
+    <li><b>No p-value</b>, with a reason instead: fewer than 2 biological replicates, every plate complete (nothing left to compare), no variation at all, or, for the paired test, fewer than 2 replicates measured in both the condition and its control. Fill in the <b>biological replicate</b> of every plate: without it each plate counts as its own replicate and the p-value comes out too small.</li>
+    <li><b>A difference you can see is not significant.</b> Try <b>Test → Paired by biological replicate</b> if each replicate has its own control: day-to-day variation between cultures then cancels out.</li>
+    <li><b>A plate you do not trust</b>: write why in <b>Excluded</b> instead of deleting it. See <a href="#/help/compare">Comparison vs control</a>.</li>
+  </ul>
+  <h3>Data, Drive and devices</h3>
+  <ul>
+    <li><b>An experiment shows a sync error after you tidied your Drive.</b> Moving its folder to the Drive trash deletes nothing here: restore the folder, or stop synchronising that experiment.</li>
+    <li><b>Someone else's changes are not here</b> (or yours are not there): press <b>Sync now</b> on both computers. Edits made here win over edits made elsewhere, and the versions they replaced are listed in the sync dialog. A reader of a shared experiment sees a <b>Read-only</b> badge: their changes stay on their device.</li>
+    <li><b>Your experiments are gone.</b> The data lives in this browser profile on this device: a different browser, a private window, clearing site data or an iPhone that has not opened the app for 7 days all lose it. <b>Restore</b> a backup, or <b>Sync now</b> if the experiment was in Drive, and read <a href="#/help/install">Phones, tablets and offline use</a>.</li>
+    <li><b>Deep-Motility could not be downloaded</b>, or you were offline: the images were analysed with the built-in analyzer, which is less accurate. Re-analyse them when you are online.</li>
+  </ul>
+  <p class="small muted">If something is wrong that is not in this list, the numbers behind every measurement are in the exports: the analyzer, its model version, the version of the app, the scale and where it came from.</p>`,
   help_privacy_title: "Your data and privacy",
   help_privacy_html: `<p>MotilityJ runs entirely in your browser: images are analysed on your device and there is no MotilityJ server that receives them. Experiments, images and results are stored in this browser's storage (IndexedDB), only for this browser profile on this device, and nothing is sent anywhere unless you connect your own Google Drive (when available).</p>
   <ul>

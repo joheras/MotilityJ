@@ -240,6 +240,10 @@ th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: u
 .help-page { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
 .help-toc { position: sticky; top: 70px; display: flex; flex-direction: column; gap: 2px; font-size: 0.9rem; }
 .help-toc a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 6px; border-left: 2px solid transparent; }
+.help-toc .help-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.help-group-title { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 0 10px; margin-bottom: 2px; }
+.help-search { margin-bottom: 10px; width: 100%; }
+.help-count:empty { display: none; }
 .help-toc a:hover { color: var(--accent); border-left-color: var(--accent); background: var(--surface); }
 .help-body { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .help-body section { scroll-margin-top: 70px; }
@@ -340,6 +344,8 @@ kbd { font: 0.85em ui-monospace, monospace; background: var(--surface-2); border
   .topbar { padding: 10px 16px; }
   .help-page { grid-template-columns: 1fr; }
   .help-toc { position: static; flex-direction: row; flex-wrap: wrap; }
+  .help-toc .help-group { flex-direction: row; flex-wrap: wrap; align-items: baseline; margin-bottom: 4px; }
+  .help-search { margin-bottom: 4px; }
 }
 
 /* ------------------------------------------------------------------ phones */
